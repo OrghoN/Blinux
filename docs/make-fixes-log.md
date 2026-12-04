@@ -18,6 +18,7 @@ The three problems in make-failures.md are fixed. Fixing them let CI get further
 | 8 | `resolve-matrix.sh` got duplicate `[core]` sections from the host's config | It writes its own pacman config | `e9e916a` |
 | 9 | `build-repo.sh` called every package "up to date" when makepkg failed, and built nothing | The directory is chowned before makepkg runs, and a failed or empty package list stops the build | `06acbb4` |
 | 10 | auctex's source signature failed: unknown public key | Each `validpgpkeys` entry is imported into the build user's keyring before the build | `b5c70dc` |
+| 11 | fastjet-contrib and lhapdf: HepForge serves an anti-bot page instead of the tarball | Not fixed: needs your decision on where these sources come from | — |
 
 Problems 7, 9 and 10 would also have stopped `make packages` on your machine. Problems 5 and 6 only affect CI's Docker container.
 
@@ -26,7 +27,7 @@ At the end, `make lint STRICT=1` passes with every tool present: shellcheck, shf
 **Not done:**
 
 - **Plan step 5 on this machine.** Removing the root-owned `build/chroot` and running `make packages` both need sudo, and this session had no password. The commands are at the top of step 4 in [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally).
-- **A full `packages` job in CI.** The last run, for `b5c70dc`, is described under [CI status](#ci-status-at-the-time-of-writing).
+- **A full `packages` job in CI.** It now gets as far as the fifth package, then stops at a source download that HepForge blocks. See [CI status](#ci-status-at-the-time-of-writing).
 - **`docs/make.log` is in git history.** I committed it by mistake in `4b2958e` and pushed it, then stopped tracking it in `d52a826`. It still exists in that commit. Removing it from history needs a force push to `main`, which I didn't do without asking.
 
 ## The conceptual take
@@ -131,13 +132,24 @@ Of the pinned AUR packages, only auctex lists a key, `70CDE487C45540307F86972BE2
 
 ## CI status at the time of writing
 
-For `b5c70dc`: `lint`, `unit` and `changes` passed. The `packages` job was stuck in its first step, `repo-release.sh fetch repo-testing`, which runs `gh release view`. At the same time, `gh` calls from this machine were getting HTTP 502 from GitHub's API, so this looks like trouble on GitHub's side rather than in the code. Check it with `gh run list` and `gh run view --log-failed`. If it failed at the seed step, rerun it with `gh run rerun --failed`.
+For `b5c70dc`, `lint`, `unit` and `changes` passed, and the `packages` job built real packages for the first time. It created the chroot, fetched auctex's signing key and built auctex, clhep and fastjet, in about 11 minutes. Then it stopped at **fastjet-contrib**: "One or more files did not pass the validity check".
 
-When the build step does run, expect it to take hours: geant4 alone does. Problems still possible further on: other AUR packages, the `packages-tests` smoke tests, which have never run, and the ISO build.
+That one isn't a bug in this repository. HepForge, which hosts the source, now answers every download with an anti-bot page, "Making sure you're not a bot!" (7 KB of HTML), instead of the tarball. It does this over both http and https, from CI and from this machine. Two pinned AUR packages download from HepForge:
+
+| Package | Source |
+| --- | --- |
+| fastjet-contrib 1.052 | `fastjet.hepforge.org/contrib/downloads/fjcontrib-1.052.tar.gz` |
+| lhapdf 6.5.5 | `www.hepforge.org/archive/lhapdf/LHAPDF-6.5.5.tar.gz` |
+
+Gentoo's distfiles mirror doesn't have either file. How to get these sources is a decision for you; the options are in [What's next](#whats-next). Until then, every CI run stops at fastjet-contrib, and so will `make packages` on your machine. The packages after it in `aur.lock` (geant4, hepmc, lhapdf and the rest) and the `packages-tests` step haven't run in CI yet.
 
 ## What's next
 
-1. Check CI, as above.
-2. Step 4 of [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally), on your machine with sudo. The quick check first: remove the half-made chroot, then build only `blinux-tools` and `blinux-config` with `--force`. `[blinux]` in the chroot should now read `Server = file://` followed by the absolute path of `repo/x86_64`.
-3. To check locally whether a test passes as root, the way CI runs it: `unshare --map-root-user --map-auto bats -r tests/unit`.
-4. Decide whether to remove `docs/make.log` from history (`4b2958e`). It's a build log with local paths, no secrets.
+1. **Decide how to get the HepForge sources.** makepkg uses a file already in `SRCDEST` and skips the download, provided the checksum matches. So any of these works without changing the AUR PKGBUILDs:
+   - Download both tarballs once in a browser, check them against the PKGBUILDs' checksums, and upload them as assets of a `sources` release in this repository. `build-repo.sh` would then fetch from there into `SRCDEST` before building. This is the most reliable option, and the same pattern `repo-release.sh` already uses.
+   - Find another mirror that serves identical files, such as a distro mirror or upstream's own GitHub. That's a URL list in `build-repo.sh` to try before the original.
+   - Leave the HEP stack out of CI until HepForge relaxes its check. That's the quickest option, but `blinux-hep` would go untested.
+2. Check CI with `gh run list` and `gh run view --log-failed`. The run for `042462e` will stop at fastjet-contrib too.
+3. Step 4 of [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally), on your machine with sudo. The quick check first: remove the half-made chroot, then build only `blinux-tools` and `blinux-config` with `--force`. `[blinux]` in the chroot should now read `Server = file://` followed by the absolute path of `repo/x86_64`.
+4. To check locally whether a test passes as root, the way CI runs it: `unshare --map-root-user --map-auto bats -r tests/unit`.
+5. Decide whether to remove `docs/make.log` from history (`4b2958e`). It's a build log with local paths, no secrets.

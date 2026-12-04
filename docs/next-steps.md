@@ -44,7 +44,7 @@ If lint fails on formatting after you change a script or a doc, `make fmt` fixes
 
 This is the part that has never run to the end. The first `make packages` stopped before it built anything, because the clean chroot was never created. `scripts/build-repo.sh` is fixed, and would now remove the half-made chroot itself. Before building a package, it also imports the PGP keys its sources are signed with (only auctex has one) into your keyring, from keyserver.ubuntu.com. Delete it by hand once anyway, along with the config file the old script wrote, so the run starts clean. Both belong to root.
 
-Write the output with `tee`, not `tee -a`, so each run gets a fresh log. Expect more fixes after the chroot: the AUR builds, geant4 (it takes hours, so use `tmux`), the offline cache and `mkarchiso`. To try the chroot quickly, rebuild only the two small packages first. `--force` is needed because the earlier `nodeps` builds already put them in `repo/x86_64`, and the script would otherwise skip them.
+Write the output with `tee`, not `tee -a`, so each run gets a fresh log. **The full build will stop at fastjet-contrib**: HepForge, which hosts its source and lhapdf's, now serves an anti-bot page instead of the file. See [what's next in the fixes log](make-fixes-log.md#whats-next) for the options. Expect more fixes after the chroot: the AUR builds, geant4 (it takes hours, so use `tmux`), the offline cache and `mkarchiso`. To try the chroot quickly, rebuild only the two small packages first. `--force` is needed because the earlier `nodeps` builds already put them in `repo/x86_64`, and the script would otherwise skip them.
 
 ```sh
 sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf
