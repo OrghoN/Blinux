@@ -189,16 +189,25 @@ stage_aur() {
 
 package_list() {
     # Packages makepkg would produce, minus -debug packages (debug builds are
-    # optional and never produced for arch=any).
-    (cd "$1" && as_user makepkg --packagelist 2>/dev/null) | grep -v -- '-debug-' || true
+    # optional and never produced for arch=any). Fails rather than print
+    # nothing: an empty list would make every package look built.
+    local out
+    out="$(cd "$1" && as_user makepkg --packagelist)" ||
+        die "makepkg --packagelist failed in $1"
+    out="$(grep -v -- '-debug-' <<<"$out" || true)"
+    [[ -n "$out" ]] || die "makepkg --packagelist listed no packages in $1"
+    printf '%s\n' "$out"
 }
 
 already_built() {
-    local dir="$1" f
+    local dir="$1" list f
     ((FORCE)) && return 1
+    # package_list dies in a subshell, and set -e is off in an if condition,
+    # so pass its failure on by hand.
+    list="$(package_list "$dir")" || exit 1
     while read -r f; do
         [[ -f "$REPO_DIR/$(basename "$f")" ]] || return 1
-    done < <(package_list "$dir")
+    done <<<"$list"
     return 0
 }
 
@@ -208,12 +217,14 @@ build_dir() {
     local dir="$1" user extra=()
     [[ "$dir" == "$BUILD_DIR/aur/"* ]] && extra=(--nocheck)
     user="$(build_user)"
+    # The build user owns the directory before makepkg runs as that user at
+    # all: even makepkg --packagelist needs to write there.
+    if is_root; then chown -R "$user" "$dir"; fi
     if already_built "$dir"; then
         log "$(basename "$dir") is up to date"
         return 0
     fi
     log "Building $(basename "$dir")"
-    is_root && chown -R "$user" "$dir"
     case "$MODE" in
         chroot)
             (cd "$dir" && makechrootpkg -c -U "$user" -r "$CHROOT_DIR" -- --noconfirm "${extra[@]}")
@@ -227,12 +238,13 @@ build_dir() {
 }
 
 add_to_repo() {
-    local dir="$1" f pkgs=()
+    local dir="$1" list f pkgs=()
+    list="$(package_list "$dir")" || exit 1
     while read -r f; do
         [[ -f "$f" ]] || die "expected package not built: $f"
         cp -f "$f" "$REPO_DIR/"
         pkgs+=("$REPO_DIR/$(basename "$f")")
-    done < <(package_list "$dir")
+    done <<<"$list"
     if [[ -n "${GPGKEY:-}" ]]; then
         for f in "${pkgs[@]}"; do
             gpg --batch --yes --detach-sign --use-agent -u "$GPGKEY" "$f"

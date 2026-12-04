@@ -115,3 +115,85 @@ build_repo() {
     [[ "$output" == *"chroot mode needs root"* ]]
     ! grep -q '^mkarchroot' "$STUB_LOG"
 }
+
+# Builds: --only blinux-tools, a local package, with makepkg, runuser, chown
+# and makechrootpkg stubbed. MAKEPKG_LIST is what makepkg --packagelist
+# prints; MAKEPKG_FAIL=1 makes it fail, as it does in a directory the build
+# user can't write to.
+stub_build() {
+    export BUILD_USER="$(id -un)"
+    setup_stubs chown
+    cat >"$STUBS/runuser" <<'EOF'
+#!/bin/sh
+echo "runuser $*" >>"$STUB_LOG"
+while [ "$1" != -- ]; do shift; done
+shift
+exec "$@"
+EOF
+    cat >"$STUBS/makepkg" <<'EOF'
+#!/bin/sh
+echo "makepkg $*" >>"$STUB_LOG"
+[ "${MAKEPKG_FAIL:-0}" = 1 ] && { echo "==> ERROR: can't write here" >&2; exit 1; }
+[ -n "${MAKEPKG_LIST:-}" ] && echo "$MAKEPKG_LIST"
+exit 0
+EOF
+    cat >"$STUBS/makechrootpkg" <<'EOF'
+#!/bin/sh
+echo "makechrootpkg $*" >>"$STUB_LOG"
+: >"$MAKEPKG_LIST"
+EOF
+    chmod +x "$STUBS/runuser" "$STUBS/makepkg" "$STUBS/makechrootpkg"
+}
+
+build_tools() {
+    run "$REPO/scripts/build-repo.sh" --only blinux-tools
+}
+
+@test "a failing makepkg --packagelist stops the build, not 'up to date'" {
+    stub_build
+    MAKEPKG_FAIL=1 build_tools
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"makepkg --packagelist failed"* ]]
+    [[ "$output" != *"up to date"* ]]
+    [[ "$output" != *"Repository ready"* ]]
+    ! grep -q '^makechrootpkg' "$STUB_LOG"
+}
+
+@test "an empty package list stops the build, not 'up to date'" {
+    stub_build
+    MAKEPKG_LIST= build_tools
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"listed no packages"* ]]
+    [[ "$output" != *"up to date"* ]]
+}
+
+@test "the build user owns the package directory before makepkg runs" {
+    stub_build
+    MAKEPKG_LIST="$BUILD_DIR/pkgs/blinux-tools/blinux-tools-0.1.0-1-any.pkg.tar.zst" build_tools
+    [ "$status" -eq 0 ]
+    local chown_line makepkg_line
+    chown_line="$(grep -n "^chown -R $BUILD_USER $BUILD_DIR/pkgs/blinux-tools" "$STUB_LOG" | cut -d: -f1)"
+    makepkg_line="$(grep -n '^makepkg --packagelist' "$STUB_LOG" | head -1 | cut -d: -f1)"
+    [ -n "$chown_line" ] && [ -n "$makepkg_line" ]
+    [ "$chown_line" -lt "$makepkg_line" ]
+}
+
+@test "a package already in the repository is up to date and not rebuilt" {
+    stub_build
+    mkdir -p "$REPO_DIR"
+    : >"$REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst"
+    MAKEPKG_LIST="$BUILD_DIR/pkgs/blinux-tools/blinux-tools-0.1.0-1-any.pkg.tar.zst" build_tools
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"blinux-tools is up to date"* ]]
+    ! grep -q '^makechrootpkg' "$STUB_LOG"
+}
+
+@test "a package missing from the repository is built and added to it" {
+    stub_build
+    MAKEPKG_LIST="$BUILD_DIR/pkgs/blinux-tools/blinux-tools-0.1.0-1-any.pkg.tar.zst" build_tools
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Building blinux-tools"* ]]
+    grep -q "^makechrootpkg -c -U $BUILD_USER -r $BUILD_DIR/chroot" "$STUB_LOG"
+    [ -f "$REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst" ]
+    grep -q "^repo-add -q -R $REPO_DIR/blinux.db.tar.zst $REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst$" "$STUB_LOG"
+}
