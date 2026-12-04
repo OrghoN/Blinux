@@ -11,12 +11,7 @@ setup() {
     export REPO_DIR="$BATS_TEST_TMPDIR/repo"
     CHROOT="$BUILD_DIR/chroot/root"
 
-    # Pretend to be root: build-repo.sh asks id -u, not $EUID.
-    cat >"$STUBS/id" <<'EOF'
-#!/bin/sh
-[ "$1" = -u ] && { echo 0; exit 0; }
-exec /usr/bin/id "$@"
-EOF
+    stub_uid 0 # pretend to be root: build-repo.sh asks id -u, not $EUID
     # repo-add creates the database it is given.
     cat >"$STUBS/repo-add" <<'EOF'
 #!/bin/sh
@@ -37,7 +32,7 @@ mkdir -p "$1/etc"
 cp "$conf" "$1/etc/pacman.conf"
 : >"$1/.arch-chroot"
 EOF
-    chmod +x "$STUBS/id" "$STUBS/repo-add" "$STUBS/mkarchroot"
+    chmod +x "$STUBS/repo-add" "$STUBS/mkarchroot"
 }
 
 build_repo() {
@@ -85,7 +80,7 @@ build_repo() {
 }
 
 @test "chroot mode refuses to run without root" {
-    printf '#!/bin/sh\necho 1000\n' >"$STUBS/id"
+    stub_uid 1000
     build_repo
     [ "$status" -ne 0 ]
     [[ "$output" == *"chroot mode needs root"* ]]

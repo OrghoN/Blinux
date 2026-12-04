@@ -3,6 +3,22 @@
 
 load helpers
 
+# makepkg --printsrcinfo for the PKGBUILD in $1. makepkg refuses to run as
+# root, even for this, and CI's unit job runs as root: there, copy the
+# directory somewhere nobody owns and run makepkg as nobody.
+printsrcinfo() {
+    if [[ $(id -u) -ne 0 ]]; then
+        (cd "$1" && makepkg --printsrcinfo 2>/dev/null)
+        return
+    fi
+    local tmp
+    tmp="$(mktemp -d)"
+    cp -a "$1/." "$tmp/"
+    chown -R nobody "$tmp"
+    (cd "$tmp" && runuser -u nobody -- makepkg --printsrcinfo 2>/dev/null)
+    rm -rf "$tmp"
+}
+
 @test "aur-resolve strips version constraints" {
     run python3 -c "
 import importlib.util, sys
@@ -32,7 +48,7 @@ print('ok')"
     command -v makepkg >/dev/null || skip "needs makepkg"
     local d
     for d in "$REPO"/pkgbuilds/*/; do
-        (cd "$d" && makepkg --printsrcinfo 2>/dev/null | diff -q - .SRCINFO >/dev/null) ||
+        printsrcinfo "$d" | diff -q - "$d/.SRCINFO" >/dev/null ||
             { echo "stale .SRCINFO in $d"; return 1; }
     done
 }

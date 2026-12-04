@@ -20,6 +20,14 @@ setup_stubs() {
     PATH="$STUBS:$PATH"
 }
 
+# Make id -u report the given UID, for scripts that check for root. Call
+# after setup_stubs. CI runs the unit tests as root, so a test that needs a
+# normal user must say so.
+stub_uid() {
+    printf '#!/bin/sh\n[ "$1" = -u ] && { echo %s; exit 0; }\nexec /usr/bin/id "$@"\n' "$1" >"$STUBS/id"
+    chmod +x "$STUBS/id"
+}
+
 # Load the tool libraries into the test's shell.
 load_libs() {
     # shellcheck source=/dev/null
