@@ -15,20 +15,23 @@ logged 01-git.log git status -sb
 # wait about 15 seconds after the push, so the new CI run exists
 logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 01-ci-runs.log gh run list --limit 10
-# only if the run failed:
-logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --status failure --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
+# only once the newest ci run shows "completed failure":
+logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
+# only if it failed on a download that couldn't connect:
+logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --failed
 
 # ---- 2. Run the fast checks
 logged 02-lint.log make lint STRICT=1
 logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 
-# ---- 3. Build the packages (the full build can take a while: tmux helps)
+# ---- 3. Finish the package build (no clean start: it carries on at hepmc)
+logged 03-repo.log sudo scripts/build-repo.sh
+logged 03-packages-tests.log make packages-tests
+# only for a clean start, instead of the two lines above, followed by them:
 logged 03-clean.log sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf build/pkgs build/aur build/sources repo/x86_64
 logged 03-chroot.log sudo scripts/build-repo.sh --only blinux-tools blinux-config
 logged 03-chroot-pacman-conf.log grep -A2 '^\[blinux\]' build/chroot/root/etc/pacman.conf
-logged 03-repo.log sudo scripts/build-repo.sh
-logged 03-packages-tests.log make packages-tests
 
 # ---- 4. Build the ISO
 logged 04-iso.log make iso

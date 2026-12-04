@@ -1,6 +1,6 @@
 # Next steps
 
-Rewritten on 2026-12-04, after commit `db35497` left geant4, lhapdf and fastjet-contrib out of Blinux. This replaces the earlier versions of this file. The history of how things got here is in [make-failures.md](make-failures.md) and [make-fixes-log.md](make-fixes-log.md).
+Rewritten on 2026-12-04, after the first local `make packages` and `make iso` runs. Their logs showed three problems, fixed in commits `70774c1` and `6498f12`; see [make-fixes-log.md](make-fixes-log.md#the-first-local-build-hepmc-and-the-iso-script). This replaces the earlier versions of this file.
 
 Every command is also in [next-steps.sh](next-steps.sh), one per line, in the same order, so you can copy them one at a time. Don't run that file as a whole: some steps need you to look at a result before going on. Run everything from the top of the repository.
 
@@ -9,21 +9,22 @@ Every command is also in [next-steps.sh](next-steps.sh), one per line, in the sa
 | Area | State |
 | --- | --- |
 | Tools | All installed: devtools, archiso, QEMU, bats, shellcheck, shfmt, markdownlint, lychee, `gh` (logged in), and the test venv in `.venv` |
-| `make lint STRICT=1`, `make unit` | Pass locally, as your user and as root (93 tests). Passed in CI at the last push. |
-| The HEP stack | `blinux-hep` is now ROOT, Pythia8, FastJet, HepMC3 and Apptainer. Geant4 is left out because its build takes hours. LHAPDF and FastJet contrib are left out because HepForge, where their sources live, blocks unattended downloads. clhep went too, since only Geant4 needed it. Anyone who wants them can run `yay -S geant4 lhapdf fastjet-contrib`. |
-| Commit `db35497` and this rewrite | Committed locally, **not pushed yet**. Step 1 pushes them. |
-| CI `packages` job | At the last push, it built auctex, clhep and fastjet, then stopped at fastjet-contrib's HepForge download. That package is gone now, so this push shows how far it gets. |
+| `make lint STRICT=1`, `make unit` | Pass locally, as your user and as root (99 tests). Passed in CI at the last push. |
+| Your local package build | The chroot works, and `[blinux]` points at `repo/x86_64`. auctex, fastjet, `blinux-tools` and `blinux-config` are built. The build stopped at **hepmc**: ROOT 6.42's CMake config refers to a target, `uring::uring`, that it never defines. `6498f12` adds a patch for hepmc, applied automatically from `packages/aur-patches/`. |
+| `make packages-tests` | Failed with `target not found: blinux-base`, only because the build stopped before `blinux-base` was made. No fix needed: it reruns in step 3. |
+| `make iso` | Failed with `scripts/build-iso.sh: command not found`: the script had never been marked executable in git. Fixed in `70774c1`. |
+| Commits `70774c1`, `6498f12` and this rewrite | Committed locally, **not pushed yet**. Step 1 pushes them. |
+| CI `packages` job | The last run stopped at fastjet: the GitHub runner couldn't connect to fastjet.fr. The run before built fastjet fine, and fastjet.fr answers from here, so this was a passing network failure. Step 1 says how to rerun. |
 | CI `testing-repo` workflow | Fails on every push until the signing key exists (step 6): `SIGNING_KEY is empty`. |
-| `make packages` on this machine | Never run to the end. The failed first run left a root-owned `build/chroot` behind. |
-| ISO, QEMU tests, signing, release | Not started. |
+| QEMU tests, signing, release | Not started. |
 
 No decisions are waiting on you.
-
-`main`'s history was rewritten earlier today to remove `docs/make.log`. If you have another clone of this repository, reset it with `git fetch && git reset --hard origin/main`, which discards uncommitted changes in it, instead of pulling.
 
 ## How the logging works
 
 Every command whose result needs checking runs through a small helper, `logged`, from [scripts/logged.sh](../scripts/logged.sh). It shows the output as usual, and also writes all of it, errors included, to a file in `logs/`. Each log starts with the time, the commit and the command, and ends with a line `# exit status: N`, where 0 means success. Running a step again overwrites its log. `logs/` is in `.gitignore`.
+
+If a log has no `# exit status` line at the end, the command was stopped before it finished, for example with Ctrl+C.
 
 So when a step fails, or you're not sure it worked, nothing needs running again: tell Claude "read `logs/03-repo.log`", or open the file yourself. Logs are named after their step, so `ls logs/` shows how far you got.
 
@@ -37,7 +38,7 @@ Commands that ask for a passphrase, or print secrets, are deliberately not logge
 
 ## 1. Push, and record where things stand
 
-Push the two unpushed commits. That starts CI. Then log the tool versions and the repository state.
+Push the three unpushed commits. That starts CI. Then log the tool versions and the repository state.
 
 ```sh
 logged 01-push.log git push
@@ -47,20 +48,28 @@ logged 01-git.log git status -sb
 
 **Check:** `01-push.log` ends with `# exit status: 0`. `01-git.log` says `## main...origin/main` with nothing after it.
 
-Then follow the new `ci` run until it ends. Wait about 15 seconds after the push first, so the run exists. Otherwise the lookup finds the previous run. `gh` needs a run ID when its output goes to a file, so the command looks it up, and the log records which run it was. The `packages` job builds every AUR package and every Blinux package, so the run can take an hour or more. You can stop watching with Ctrl+C at any time; the run carries on.
+Then follow the new `ci` run. Wait about 15 seconds after the push first, so the run exists; otherwise the lookup finds the previous run. `gh` needs a run ID when its output goes to a file, so each command looks up the newest `ci` run, and the log records which run it was. The `packages` job builds every AUR package and every Blinux package, so the run can take an hour or more. You don't have to watch it: step 3 can run at the same time. If you stop watching with Ctrl+C, the run carries on, and its log simply has no exit status line.
 
 ```sh
 logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 01-ci-runs.log gh run list --limit 10
 ```
 
-If the run failed, log the failed steps of the latest failed `ci` run:
+When `01-ci-runs.log` shows the newest `ci` run as `completed failure`, log the failed steps of that run:
 
 ```sh
-logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --status failure --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
+logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
 ```
 
-**Check:** in `01-ci-runs.log`, the newest `ci` run says `success`. If it says `failure`, `01-ci-failed.log` holds the error, usually just above `##[error]Process completed`. The `iso` and `integration-smoke` jobs only run once `packages` passes, so they may fail further on. That's new ground.
+**Check:** the newest `ci` run says `success`. If it failed, `01-ci-failed.log` holds the error, usually just above `##[error]Process completed`.
+
+If the error is a download that couldn't connect, such as `curl: (28) Failed to connect` followed by `Could not download sources`, that's the network between GitHub and the source's server, not the code. Rerun just the failed jobs:
+
+```sh
+logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --failed
+```
+
+The `iso` and `integration-smoke` jobs only run once `packages` passes, so they may fail further on. That's new ground.
 
 ## 2. Run the fast checks
 
@@ -72,42 +81,21 @@ logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 ```
 
-**Check:** each log ends with `# exit status: 0`. The two unit logs end their test list with `ok 93`. If lint fails on formatting after you change something, `make fmt` fixes what it can by itself.
+**Check:** each log ends with `# exit status: 0`. The two unit logs end their test list with `ok 99`. If lint fails on formatting after you change something, `make fmt` fixes what it can by itself.
 
-## 3. Build the packages
+## 3. Finish the package build
 
-### Start clean
+Don't start over: the chroot and the four packages already built are fine. Running the build again skips what's already in `repo/x86_64`, and carries on at hepmc, this time with the patch.
 
-The failed first run left a half-made chroot owned by root. `repo/x86_64` holds old test builds from 2026-11-25, made before this week's fixes. `build/pkgs` and `build/aur` are staging folders. `build/sources` may hold HepForge downloads from an earlier version of these steps; nothing needs them now. All of these are generated, so delete them and start fresh.
-
-```sh
-logged 03-clean.log sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf build/pkgs build/aur build/sources repo/x86_64
-```
-
-### Check the chroot with the two small packages
-
-This creates the clean chroot and builds only `blinux-tools` and `blinux-config`, which takes a few minutes. The second command logs the chroot's `[blinux]` section.
-
-```sh
-logged 03-chroot.log sudo scripts/build-repo.sh --only blinux-tools blinux-config
-logged 03-chroot-pacman-conf.log grep -A2 '^\[blinux\]' build/chroot/root/etc/pacman.conf
-```
-
-**Check:** `03-chroot.log` shows `Creating clean chroot`, then `Building blinux-tools` and `Building blinux-config`, ends with `Repository ready`, and has `# exit status: 0`. `03-chroot-pacman-conf.log` shows `[blinux]` once, with `Server = file://` followed by the absolute path of this repository's `repo/x86_64`.
-
-### Build everything
-
-This builds the seven AUR packages in `packages/aur.lock`, then every Blinux package. It takes a while: fastjet and hepmc compile C++. If you might close the terminal, run it inside `tmux` (`sudo pacman -S tmux`, then `tmux`, then `source scripts/logged.sh` again inside it). If it stops partway, run the same command again: packages already in `repo/x86_64` are skipped.
+The build compiles hepmc, its documentation and its tests, then builds the remaining Blinux packages. If you might close the terminal, run it inside `tmux` (`sudo pacman -S tmux`, then `tmux`, then `source scripts/logged.sh` again inside it). If it stops partway, run the same command again.
 
 ```sh
 logged 03-repo.log sudo scripts/build-repo.sh
 ```
 
-**Check:** the log ends with `Repository ready` and `# exit status: 0`. If it failed, the cause is just above the end: look for `==> ERROR`. `blinux-keyring` is skipped until step 6. That's expected.
+**Check:** the log shows `auctex is up to date` and `fastjet is up to date`, then `Patching hepmc with 0001-define-uring-target-for-root.patch` and `Building hepmc`, and ends with `Repository ready` and `# exit status: 0`. If it failed, the cause is just above the end: look for `==> ERROR` or `CMake Error`. `blinux-keyring` is skipped until step 6. That's expected.
 
-### Test the packages
-
-The resolution matrix checks that every combination of graphics driver and optional stacks installs without conflicts: 48 combinations. The smoke tests then install each package into a fresh root and run a quick check on it.
+Then test the packages. The resolution matrix checks that every combination of graphics driver and optional stacks installs without conflicts: 48 combinations. The smoke tests then install each package into a fresh root and run a quick check on it.
 
 ```sh
 logged 03-packages-tests.log make packages-tests
@@ -115,14 +103,24 @@ logged 03-packages-tests.log make packages-tests
 
 **Check:** `resolution matrix: 48/48 combinations resolve`, no `FAIL:` lines, and `# exit status: 0`.
 
+If you ever need a clean start instead, for example after changing the chroot setup, delete the generated folders first. Then build the two small packages to check the chroot, and only then everything:
+
+```sh
+logged 03-clean.log sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf build/pkgs build/aur build/sources repo/x86_64
+logged 03-chroot.log sudo scripts/build-repo.sh --only blinux-tools blinux-config
+logged 03-chroot-pacman-conf.log grep -A2 '^\[blinux\]' build/chroot/root/etc/pacman.conf
+```
+
 ## 4. Build the ISO
+
+This is the first real run of `scripts/build-iso.sh`. It copies `profile/` to `build/iso-profile`, downloads `blinux-base` and everything it needs into the ISO's offline cache, then runs `mkarchiso`, which works in `build/iso-work`. Allow some time and several GiB of free disk space.
 
 ```sh
 logged 04-iso.log make iso
 logged 04-iso-size.log ls -lh out/
 ```
 
-**Check:** `04-iso.log` ends with `# exit status: 0`, and `04-iso-size.log` lists one `blinux-*.iso`. GitHub Releases allows at most 2 GiB per file. If the ISO is bigger, trim `packages/base.txt`, or plan to host the ISO elsewhere.
+**Check:** `04-iso.log` shows `Offline cache:` with a size, then `Running mkarchiso`, and near the end `Built .../out/blinux-....iso (N MiB)`, followed by `# exit status: 0`. `04-iso-size.log` lists one `blinux-*.iso` with `sha256sums` and `b2sums` next to it. If it failed, the cause is just above the end, often in mkarchiso's `==> ERROR` lines or a pacman `error:`. GitHub Releases allows at most 2 GiB per file. If the ISO is bigger, trim `packages/base.txt`, or plan to host the ISO elsewhere.
 
 ## 5. Run the QEMU tests
 

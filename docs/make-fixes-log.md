@@ -19,6 +19,8 @@ The three problems in make-failures.md are fixed. Fixing them let CI get further
 | 9 | `build-repo.sh` called every package "up to date" when makepkg failed, and built nothing | The directory is chowned before makepkg runs, and a failed or empty package list stops the build | `0f9bce5` |
 | 10 | auctex's source signature failed: unknown public key | Each `validpgpkeys` entry is imported into the build user's keyring before the build | `1febf1f` |
 | 11 | fastjet-contrib and lhapdf: HepForge serves an anti-bot page instead of the tarball | Left out of Blinux at your request, along with geant4 (hours to build) and clhep (only geant4 needs it) | `db35497` |
+| 12 | hepmc: ROOT 6.42's CMake config needs a `uring::uring` target it never defines | `build-repo.sh` applies patches from `packages/aur-patches/`; hepmc's defines the target | `6498f12` |
+| 13 | `make iso`: `scripts/build-iso.sh: command not found` | The script was never executable in git; now it is, with a test for every script | `70774c1` |
 
 Problems 7, 9 and 10 would also have stopped `make packages` on your machine. Problems 5 and 6 only affect CI's Docker container.
 
@@ -178,6 +180,33 @@ You chose not to fetch the HepForge tarballs by hand, and to drop geant4 as well
 - A new unit test fails if any of the four names shows up again in `packages/*.txt`, `aur.lock` or a PKGBUILD. With the old files restored, it fails.
 
 `make lint STRICT=1` passes, and 93 of 93 unit tests pass as a user and as root.
+
+## The first local build: hepmc and the ISO script
+
+Your first runs of the steps wrote their logs to `logs/`. Three of them failed.
+
+- **`03-repo.log`, exit 255.** auctex and fastjet built. hepmc failed at CMake: `The link interface of target "ROOT::RIO" contains: uring::uring but the target was not found`. ROOT 6.42 is built with io_uring support, and its exported targets link `ROOT::RIO` to `uring::uring`, but `ROOTConfig.cmake` never creates that target. So every project that runs `find_package(ROOT)` fails. It's a ROOT packaging bug, not a hepmc one. Arch's `root` 6.42.00-2 is the newest package, and the pinned hepmc commit is the newest on the AUR, so there was nothing to upgrade to.
+- **`03-packages-tests.log`, exit 2.** `target not found: blinux-base` in all 48 combinations. That followed from the build stopping before `blinux-meta`, so it needed no fix.
+- **`04-iso.log`, exit 2.** `sudo: scripts/build-iso.sh: command not found`. The script had been committed with mode 644 from the start. CI's `iso` job calls it the same way, but never got that far.
+
+At the same time, CI's run for `04a7a3e` stopped at fastjet: `curl: (28) Failed to connect to fastjet.fr:80`. The run before built fastjet fine, and fastjet.fr answers from this machine, so this was the network between GitHub and that server. The next steps now say how to rerun the failed jobs.
+
+### `70774c1` build-iso.sh: make it executable, so make iso can run it
+
+`git update-index --chmod=+x scripts/build-iso.sh`. A new unit test lists every file with a `#!` line under `scripts/`, `tools/bin/`, `tests/static/` and `tests/packages/` and fails if any isn't executable in git. It fails with the old mode. Files that are sourced or run by an interpreter, such as `profile/profiledef.sh`, the bats files and `tests/guest/a11y_check.py`, are outside those folders.
+
+I also read `build-iso.sh` for anything else that would stop its first run. `profile/pacman.conf` sets no `DownloadUser`, so the offline-cache download runs as root and can read `repo/x86_64` in your home folder, which is private. Every package in `packages/iso.txt`, `microcode.txt` and `drivers-open.txt` is in the official repositories or built in step 3.
+
+### `6498f12` build-repo.sh: patch AUR packages from packages/aur-patches; fix hepmc
+
+- **A place for Blinux's own patches to AUR packages.** `stage_aur` checks out the pinned commit with `-f`, which drops an earlier run's changes, then applies `packages/aur-patches/<pkgbase>/*.patch` with `git apply`, in name order, and logs `Patching <pkgbase> with <file>`. If a patch no longer applies, after a pin bump for example, the build stops and says so.
+- **hepmc's patch** writes a small CMake file in `prepare()` that defines `uring::uring` as an imported target linking to `liburing`. It passes the file to CMake with `-D CMAKE_PROJECT_INCLUDE=...`, which runs after `project()` on line 3 of HepMC3's `CMakeLists.txt` and before `find_package(ROOT)` on line 135. I checked it here: HepMC3 3.3.1 failed to configure against this machine's ROOT 6.42 without the file, configured with it, and built and linked `libHepMC3rootIO.so`. The patch also applies to a fresh clone of the AUR repository at the pinned commit. When ROOT fixes its config, the patch can go: the target it defines is guarded with `if(NOT TARGET ...)`.
+- **A failed staging step now stops the build.** `main` used to call `build_dir "$(stage_aur ...)"`. `set -e` doesn't react to a failure inside a command substitution used as an argument, so a failed clone or patch would have gone on to build. Both calls now assign first and `exit 1` on failure.
+- **`AUR_URL`** sets where package bases are cloned from. The default is the AUR.
+
+New tests use a local git repository as a stand-in AUR. They check that a patch is applied before the build, applied once again on a second run, that a patch that doesn't apply stops the build, and that a package without patches is built as pinned. Another test checks that every folder in `packages/aur-patches/` names a package pinned in `aur.lock`.
+
+`make lint STRICT=1` passes, and 99 of 99 unit tests pass as your user and as root.
 
 ## What's next
 
