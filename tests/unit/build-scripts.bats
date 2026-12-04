@@ -41,3 +41,12 @@ print('ok')"
     run bash -c "cd '$REPO/pkgbuilds' && diff <(ls -d */ | tr -d / | sort) <(grep -v '^#' ORDER | sort)"
     [ "$status" -eq 0 ]
 }
+
+@test "no array key has been split by shfmt into [a - b]" {
+    # shfmt reads an unquoted [ml-cuda]= as arithmetic and rewrites it as
+    # [ml - cuda]=. Hyphenated keys must be quoted: ["ml-cuda"]=.
+    local files
+    mapfile -t files < <(cd "$REPO" && git ls-files 'scripts/*' 'tools/*' 'tests/static/*' 'tests/packages/*' 'config/*')
+    run bash -c 'cd "$1" && shift && grep -nE "^[[:space:]]*\[[A-Za-z0-9_]+( - [A-Za-z0-9_]+)+\]=" "$@"' _ "$REPO" "${files[@]}"
+    [ "$status" -eq 1 ]
+}
