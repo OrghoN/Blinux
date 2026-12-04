@@ -18,7 +18,7 @@ The three problems in make-failures.md are fixed. Fixing them let CI get further
 | 8 | `resolve-matrix.sh` got duplicate `[core]` sections from the host's config | It writes its own pacman config | `4c9d80a` |
 | 9 | `build-repo.sh` called every package "up to date" when makepkg failed, and built nothing | The directory is chowned before makepkg runs, and a failed or empty package list stops the build | `0f9bce5` |
 | 10 | auctex's source signature failed: unknown public key | Each `validpgpkeys` entry is imported into the build user's keyring before the build | `1febf1f` |
-| 11 | fastjet-contrib and lhapdf: HepForge serves an anti-bot page instead of the tarball | Not fixed: needs your decision on where these sources come from | — |
+| 11 | fastjet-contrib and lhapdf: HepForge serves an anti-bot page instead of the tarball | Left out of Blinux at your request, along with geant4 (hours to build) and clhep (only geant4 needs it) | `db35497` |
 
 Problems 7, 9 and 10 would also have stopped `make packages` on your machine. Problems 5 and 6 only affect CI's Docker container.
 
@@ -27,7 +27,7 @@ At the end, `make lint STRICT=1` passes with every tool present: shellcheck, shf
 **Not done:**
 
 - **Plan step 5 on this machine.** Removing the root-owned `build/chroot` and running `make packages` both need sudo, and this session had no password. The commands are at the top of step 4 in [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally).
-- **A full `packages` job in CI.** It now gets as far as the fifth package, then stops at a source download that HepForge blocks. See [CI status](#ci-status-at-the-time-of-writing).
+- **A full `packages` job in CI.** It used to stop at fastjet-contrib's HepForge download. That package is gone since `db35497`, and the next push shows how far the job gets now.
 - **Nothing left about `docs/make.log`.** I committed it by mistake and pushed it, then stopped tracking it. Afterwards it was removed from history; see [Removing docs/make.log from history](#removing-docsmakelog-from-history).
 
 ## The conceptual take
@@ -166,12 +166,19 @@ All 12 rewritten commits got new hashes. This file, next-steps.md and make-failu
 
 Before the rewrite, the old history was saved to a git bundle in the session's scratchpad. GitHub can keep unreferenced commits reachable by hash for a while. Purging them from GitHub completely needs a request to GitHub Support. The file held build output with local paths and no secrets, so that isn't necessary.
 
+## Leaving out geant4, lhapdf and fastjet-contrib
+
+### `db35497` Leave geant4, lhapdf and fastjet-contrib out of blinux-hep
+
+You chose not to fetch the HepForge tarballs by hand, and to drop geant4 as well. Nothing else in Blinux depends on these three. `pythia8` and `root` come from the official repositories and need neither. So:
+
+- `packages/hep.txt` no longer lists them, and has a comment saying why.
+- `packages/aur.lock` lost four lines: the three packages, plus `clhep`, which only geant4 needed. I removed the lines rather than rerun `scripts/aur-lock.sh`, because that script re-pins every package to the newest AUR commit, which would also have bumped the other seven. Running the resolver in a scratch copy confirmed the set it needs without them: auctex, fastjet, hepmc, oh-my-zsh-git, tclx, yay and zsh-theme-powerlevel10k-git.
+- `blinux-meta` was regenerated with `scripts/gen-meta.sh`. `blinux-hep` lost the three dependencies, its description no longer names Geant4, and `pkgrel` went to 2. The installer's description of the stack in `tools/lib/packages.sh` and the README changed to match. The README tells anyone who wants the three to run `yay -S geant4 lhapdf fastjet-contrib`.
+- A new unit test fails if any of the four names shows up again in `packages/*.txt`, `aur.lock` or a PKGBUILD. With the old files restored, it fails.
+
+`make lint STRICT=1` passes, and 93 of 93 unit tests pass as a user and as root.
+
 ## What's next
 
-1. **Decide how to get the HepForge sources.** makepkg uses a file already in `SRCDEST` and skips the download, provided the checksum matches. So any of these works without changing the AUR PKGBUILDs:
-   - Download both tarballs once in a browser, check them against the PKGBUILDs' checksums, and upload them as assets of a `sources` release in this repository. `build-repo.sh` would then fetch from there into `SRCDEST` before building. This is the most reliable option, and the same pattern `repo-release.sh` already uses.
-   - Find another mirror that serves identical files, such as a distro mirror or upstream's own GitHub. That's a URL list in `build-repo.sh` to try before the original.
-   - Leave the HEP stack out of CI until HepForge relaxes its check. That's the quickest option, but `blinux-hep` would go untested.
-2. Check CI with `gh run list` and `gh run view --log-failed`. The run for `f7bbe43` will stop at fastjet-contrib too.
-3. Step 4 of [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally), on your machine with sudo. The quick check first: remove the half-made chroot, then build only `blinux-tools` and `blinux-config` with `--force`. `[blinux]` in the chroot should now read `Server = file://` followed by the absolute path of `repo/x86_64`.
-4. To check locally whether a test passes as root, the way CI runs it: `unshare --map-root-user --map-auto bats -r tests/unit`.
+The steps are in [next-steps.md](next-steps.md), rewritten after this change. The first step pushes these commits and follows the CI run that starts.
