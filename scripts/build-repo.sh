@@ -79,6 +79,11 @@ wanted() {
     return 1
 }
 
+is_root() {
+    # id -u rather than $EUID, so unit tests can stand in a stub id.
+    [[ $(id -u) -eq 0 ]]
+}
+
 build_user() {
     if [[ -n "${BUILD_USER:-}" ]]; then
         echo "$BUILD_USER"
@@ -91,7 +96,7 @@ build_user() {
 
 as_user() {
     # makepkg refuses to run as root, even for --packagelist.
-    if [[ $EUID -eq 0 ]]; then
+    if is_root; then
         runuser -u "$(build_user)" -- "$@"
     else
         "$@"
@@ -107,21 +112,30 @@ ensure_repo() {
 }
 
 ensure_chroot() {
-    [[ $EUID -eq 0 ]] || die "chroot mode needs root (run with sudo)"
+    is_root || die "chroot mode needs root (run with sudo)"
     command -v mkarchroot >/dev/null || die "install devtools: pacman -S devtools"
-    local conf="$BUILD_DIR/chroot-pacman.conf"
     local base_conf=/usr/share/devtools/pacman.conf.d/extra.conf
     [[ -f "$base_conf" ]] || base_conf=/etc/pacman.conf
+    local root="$CHROOT_DIR/root"
     mkdir -p "$CHROOT_DIR"
-    {
-        cat "$base_conf"
-        printf '\n[%s]\nSigLevel = Optional TrustAll\nServer = file:///srv/blinux-repo\n' "$REPO_NAME"
-    } >"$conf"
-    if [[ ! -d "$CHROOT_DIR/root" ]]; then
-        log "Creating clean chroot in $CHROOT_DIR/root"
-        mkdir -p "$CHROOT_DIR/root/srv/blinux-repo"
-        cp -a "$REPO_DIR/." "$CHROOT_DIR/root/srv/blinux-repo/"
-        mkarchroot -C "$conf" "$CHROOT_DIR/root" base-devel
+
+    # mkarchroot refuses a directory that exists, and writes .arch-chroot only
+    # once pacstrap has succeeded: without that file, root/ is a leftover.
+    if [[ ! -f "$root/.arch-chroot" ]]; then
+        if [[ -e "$root" ]]; then
+            log "Removing incomplete chroot $root"
+            rm -rf --one-file-system "$root"
+        fi
+        log "Creating clean chroot in $root"
+        mkarchroot -C "$base_conf" "$root" base-devel
+    fi
+
+    # [blinux] is added only now. pacstrap reads mkarchroot's -C config on the
+    # host, where file:///srv/blinux-repo doesn't exist; it does in the chroot,
+    # once sync_chroot_repo has copied the repository there.
+    if ! grep -qx "\[$REPO_NAME\]" "$root/etc/pacman.conf"; then
+        printf '\n[%s]\nSigLevel = Optional TrustAll\nServer = file:///srv/blinux-repo\n' \
+            "$REPO_NAME" >>"$root/etc/pacman.conf"
     fi
     sync_chroot_repo
 }
@@ -192,7 +206,7 @@ build_dir() {
         return 0
     fi
     log "Building $(basename "$dir")"
-    [[ $EUID -eq 0 ]] && chown -R "$user" "$dir"
+    is_root && chown -R "$user" "$dir"
     case "$MODE" in
         chroot)
             (cd "$dir" && makechrootpkg -c -U "$user" -r "$CHROOT_DIR" -- --noconfirm "${extra[@]}")
