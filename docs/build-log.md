@@ -226,7 +226,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 
 What still needs to be done, in rough order:
 
-1. **Run CI for real.** Push a branch and watch `ci.yml`. Expect to fix things in the parts that couldn't run here: the clean-chroot builds (especially geant4's build time), the offline cache, `mkarchiso`, and the QEMU harness's serial console and audio timing. Recorded audio, serial logs and screenshots land in the job artifacts.
+1. **Run CI for real.** Push a branch and watch `ci.yml`. Expect to fix things in the parts that couldn't run here: the clean-chroot builds (especially geant4's build time), the offline cache, `mkarchiso`, and the QEMU harness's serial console and audio timing. Recorded audio, serial logs and screenshots land in the job artifacts. The first local run, on 2026-12-04, failed on shell formatting, markdownlint's defaults and the clean chroot: see [make-failures.md](make-failures.md) and [make-fixes-log.md](make-fixes-log.md).
 2. **Create the signing key and the GitHub environments**, as `keys/README.md` describes: the `release` environment with a required reviewer, and the `testing` environment with a subkey. Then commit `keys/blinux.asc` and change `SigLevel` in the installer's `blinux.conf` from `Optional TrustAll` to `Required` (it's marked `TODO(v0.1.0)`).
 3. **Turn on branch protection for `main`**, requiring `lint`, `unit`, `packages`, `iso` and `integration-smoke`. The `gh` CLI isn't installed here, so I couldn't do it.
 4. **Things that need real hardware:**

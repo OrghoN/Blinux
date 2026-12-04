@@ -1,6 +1,8 @@
 # What went wrong in the first make run, and how to fix it
 
-Written on 2026-12-04, from `docs/make.log`. That log covers steps 3 and 4 of [next-steps.md](next-steps.md): `make lint STRICT=1`, `make unit` and `make packages`. This note says what failed, why, and the plan to fix it. Nothing in the repository has been changed yet.
+Written on 2026-12-04, from `docs/make.log`. That log covers steps 3 and 4 of [next-steps.md](next-steps.md): `make lint STRICT=1`, `make unit` and `make packages`. This note says what failed, why, and the plan to fix it.
+
+**Status:** plan steps 1 to 4 and step 6's commits are done; see [make-fixes-log.md](make-fixes-log.md). Step 5 needs sudo, so it is left for you, in step 4 of [next-steps.md](next-steps.md).
 
 ## Summary
 

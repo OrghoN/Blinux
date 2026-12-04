@@ -18,10 +18,14 @@ gh run view --log-failed
 # ---- 3. Run the fast checks locally, with every tool present
 make lint STRICT=1
 make unit
+make fmt  # only if lint fails on formatting
 
 # ---- 4. Build the packages and the ISO locally
-make packages
-make iso
+sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf
+sudo scripts/build-repo.sh --force --only blinux-tools blinux-config
+grep -A2 '^\[blinux\]' build/chroot/root/etc/pacman.conf
+make packages 2>&1 | tee docs/make.log
+make iso 2>&1 | tee docs/make-iso.log
 ls -lh out/
 
 # ---- 5. Run the QEMU tests locally
