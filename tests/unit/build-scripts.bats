@@ -116,3 +116,20 @@ print('ok')"
     [ "$status" -eq 0 ]
     [[ "$output" == *"--iso out/blinux-2025.12.31-x86_64.iso"* ]]
 }
+
+@test "every workflow job that builds packages checks out the full history" {
+    # build-repo.sh numbers Blinux's own package versions from git history,
+    # and stops in a shallow clone, actions/checkout's default.
+    local f
+    for f in "$REPO"/.github/workflows/*.yml; do
+        run awk '
+            /^jobs:/ { injobs = 1; next }
+            injobs && /^  [A-Za-z0-9_-]+:/ { check(); job = $1; builds = deep = 0; next }
+            injobs && /run:.*scripts\/build-repo\.sh/ { builds = 1 }
+            injobs && /fetch-depth: 0/ { deep = 1 }
+            function check() { if (builds && !deep) { print FILENAME ": " job; bad = 1 } }
+            END { check(); exit bad }
+        ' "$f"
+        [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    done
+}

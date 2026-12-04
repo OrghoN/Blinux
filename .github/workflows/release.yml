@@ -28,6 +28,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # build-repo.sh numbers Blinux package versions from the history.
+          fetch-depth: 0
       - name: The signing key must be published in the repository
         run: |
           test -f keys/blinux.asc || { echo "keys/blinux.asc is missing: see keys/README.md"; exit 1; }

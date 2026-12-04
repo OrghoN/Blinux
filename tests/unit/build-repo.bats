@@ -10,6 +10,10 @@ setup() {
     export BUILD_DIR="$BATS_TEST_TMPDIR/build"
     export REPO_DIR="$BATS_TEST_TMPDIR/repo"
     CHROOT="$BUILD_DIR/chroot/root"
+    # Tests that stage this repository's own packages don't depend on its
+    # history: CI's unit job has a shallow clone. The versioning tests below
+    # turn it back on, in a git repository of their own.
+    export SOURCE_VERSIONS=0
 
     stub_uid 0 # pretend to be root: build-repo.sh asks id -u, not $EUID
     # repo-add creates the database it is given.
@@ -362,4 +366,81 @@ build_aur() {
     [ "$status" -eq 0 ]
     [[ "$output" != *"Patching"* ]]
     grep -qx '  make' "$BATS_TEST_TMPDIR/built-PKGBUILD"
+}
+
+# fake_tree as a git repository with one commit, and fakepkg at pkgver=1.
+fake_git_tree() {
+    fake_tree
+    echo 'pkgver=1' >"$T/pkgbuilds/fakepkg/PKGBUILD"
+    echo readme >"$T/README"
+    git -C "$T" init -q
+    tree_commit "first"
+    export SOURCE_VERSIONS=1
+}
+
+tree_commit() {
+    git -C "$T" add -A
+    git -C "$T" -c user.name=t -c user.email=t@t commit -qm "$1"
+}
+
+staged_version() {
+    sed -n 's/^pkgver=//p' "$BUILD_DIR/pkgs/fakepkg/PKGBUILD"
+}
+
+@test "a local package's version counts the commits that touched its sources" {
+    fake_git_tree
+    build_fake
+    [ "$status" -eq 0 ]
+    [ "$(staged_version)" = 1.1 ]
+    echo '# a change' >>"$T/pkgbuilds/fakepkg/PKGBUILD"
+    tree_commit "change fakepkg"
+    build_fake
+    [ "$(staged_version)" = 1.2 ]
+    # The source keeps its own pkgver; only the staged copy is numbered.
+    grep -qx 'pkgver=1' "$T/pkgbuilds/fakepkg/PKGBUILD"
+}
+
+@test "a commit that doesn't touch a package's sources leaves its version alone" {
+    fake_git_tree
+    echo more >>"$T/README"
+    tree_commit "unrelated"
+    build_fake
+    [ "$status" -eq 0 ]
+    [ "$(staged_version)" = 1.1 ]
+}
+
+@test "uncommitted changes add the time, which sorts between two commits" {
+    fake_git_tree
+    echo '# not committed yet' >>"$T/pkgbuilds/fakepkg/PKGBUILD"
+    build_fake
+    [ "$status" -eq 0 ]
+    local v
+    v="$(staged_version)"
+    [[ "$v" =~ ^1\.1\.[0-9]{10}$ ]]
+    [ "$(vercmp "$v" 1.1)" -eq 1 ]
+    [ "$(vercmp 1.2 "$v")" -eq 1 ]
+}
+
+@test "a shallow clone stops the build instead of numbering versions wrongly" {
+    fake_git_tree
+    echo '# 2' >>"$T/pkgbuilds/fakepkg/PKGBUILD"
+    tree_commit second
+    local shallow="$BATS_TEST_TMPDIR/shallow"
+    git clone -q --depth 1 "file://$T" "$shallow"
+    T="$shallow"
+    build_fake
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"a shallow clone can't number Blinux's package versions"* ]]
+    ! grep -q '^makechrootpkg' "$STUB_LOG"
+}
+
+@test "SOURCE_VERSIONS=0, or no git checkout, keeps the PKGBUILD's pkgver" {
+    fake_git_tree
+    SOURCE_VERSIONS=0 build_fake
+    [ "$status" -eq 0 ]
+    [ "$(staged_version)" = 1 ]
+    rm -rf "$T/.git"
+    build_fake
+    [ "$status" -eq 0 ]
+    [ "$(staged_version)" = 1 ]
 }

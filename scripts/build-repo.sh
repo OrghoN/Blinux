@@ -23,6 +23,8 @@
 #   BUILD_USER   unprivileged user for builds when running as root (default: builder,
 #                or $SUDO_USER when run through sudo)
 #   AUR_URL      where AUR package bases are cloned from (default: https://aur.archlinux.org)
+#   SOURCE_VERSIONS  0 keeps Blinux's own packages at their PKGBUILD's pkgver
+#                instead of numbering them from git history (default: 1)
 #   PGP_KEYSERVER  where to fetch source signing keys that a package doesn't ship
 #                (default: hkps://keyserver.ubuntu.com)
 set -euo pipefail
@@ -33,6 +35,7 @@ BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 CHROOT_DIR="$BUILD_DIR/chroot"
 REPO_NAME=blinux
 AUR_URL="${AUR_URL:-https://aur.archlinux.org}"
+SOURCE_VERSIONS="${SOURCE_VERSIONS:-1}"
 PGP_KEYSERVER="${PGP_KEYSERVER:-hkps://keyserver.ubuntu.com}"
 MODE=chroot
 FORCE=0
@@ -161,7 +164,8 @@ sync_chroot_repo() {
 
 stage_local() {
     # Copy pkgbuilds/PKG to the build dir, adding repo trees some packages need.
-    local pkg="$1" dest="$BUILD_DIR/pkgs/$1"
+    # Prints the directory; everything else goes to stderr.
+    local pkg="$1" dest="$BUILD_DIR/pkgs/$1" sources=("pkgbuilds/$1") base version
     rm -rf "$dest"
     mkdir -p "$dest"
     cp -a "$ROOT/pkgbuilds/$pkg/." "$dest/"
@@ -169,15 +173,47 @@ stage_local() {
         blinux-tools)
             mkdir -p "$dest/files"
             cp -a "$ROOT/tools" "$ROOT/packages" "$dest/files/"
+            sources+=(tools packages)
             ;;
         blinux-config)
             cp -a "$ROOT/config" "$dest/files"
+            sources+=(config)
             ;;
         blinux-keyring)
             cp -a "$ROOT/keys" "$dest/files"
+            sources+=(keys)
             ;;
     esac
+    base="$(sed -n 's/^pkgver=//p' "$dest/PKGBUILD")"
+    if [[ -n "$base" ]]; then
+        version="$(source_version "$base" "${sources[@]}")" || exit 1
+        sed -i "s/^pkgver=.*/pkgver=$version/" "$dest/PKGBUILD"
+    fi
     echo "$dest"
+}
+
+source_version() {
+    # The pkgver for one of Blinux's own packages: the PKGBUILD's pkgver, then
+    # the number of commits that touched its sources (0.1.0.37), then the time
+    # if they have uncommitted changes (0.1.0.37.1764860000, which sorts
+    # between .37 and .38). Its version used to stay 0.1.0 while tools/ or
+    # config/ changed, so the repository's copy counted as up to date, and a
+    # same-named rebuild would clash with pacman's cached copy.
+    # --no-optional-locks: run as root, git status mustn't rewrite .git/index.
+    local base="$1" git=(git --no-optional-locks -c safe.directory="$ROOT" -C "$ROOT") count
+    shift
+    if ((! SOURCE_VERSIONS)) || ! "${git[@]}" rev-parse --git-dir >/dev/null 2>&1; then
+        echo "$base"
+        return
+    fi
+    [[ "$("${git[@]}" rev-parse --is-shallow-repository)" == false ]] ||
+        die "a shallow clone can't number Blinux's package versions: run git fetch --unshallow (in CI: fetch-depth: 0)"
+    count="$("${git[@]}" rev-list --count HEAD -- "$@")"
+    if [[ -n "$("${git[@]}" status --porcelain -- "$@")" ]]; then
+        echo "$base.$count.$(date +%s)"
+    else
+        echo "$base.$count"
+    fi
 }
 
 stage_aur() {

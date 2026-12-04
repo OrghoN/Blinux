@@ -77,6 +77,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # build-repo.sh numbers Blinux package versions from the history.
+          fetch-depth: 0
       - run: scripts/ci/free-disk.sh
       - name: Seed from [blinux-testing] so only changed packages rebuild
         run: scripts/repo-release.sh fetch repo-testing
