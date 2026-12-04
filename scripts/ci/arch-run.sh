@@ -27,6 +27,16 @@ docker run --rm --privileged "${mounts[@]}" "${env_args[@]}" -w /src "$image" \
         # systemd-nspawn (arch-nspawn, mkarchroot) needs the host to have a
         # machine ID, and the archlinux Docker image ships without one.
         [[ -s /etc/machine-id ]] || systemd-machine-id-setup >/dev/null
+        # systemd-nspawn also asks PID 1, over D-Bus, for a scope to run in,
+        # and there is no systemd in this container. --keep-unit skips that.
+        # It cannot be combined with --slice, which arch-nspawn passes.
+        cat >/usr/local/bin/systemd-nspawn <<"EOS"
+#!/bin/bash
+args=()
+for a in "$@"; do [[ "$a" == --slice=* ]] || args+=("$a"); done
+exec /usr/bin/systemd-nspawn --keep-unit "${args[@]}"
+EOS
+        chmod +x /usr/local/bin/systemd-nspawn
         id builder >/dev/null 2>&1 || useradd -m builder
         echo "builder ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/builder
         git config --global --add safe.directory /src
