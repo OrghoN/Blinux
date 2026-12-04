@@ -105,6 +105,7 @@ as_user() {
 
 ensure_repo() {
     mkdir -p "$REPO_DIR"
+    REPO_DIR="$(cd "$REPO_DIR" && pwd)" # absolute: it becomes a file:// URL
     if [[ ! -f "$REPO_DIR/$REPO_NAME.db.tar.zst" ]]; then
         log "Creating empty $REPO_NAME database"
         repo-add -q "$REPO_DIR/$REPO_NAME.db.tar.zst"
@@ -130,20 +131,26 @@ ensure_chroot() {
         mkarchroot -C "$base_conf" "$root" base-devel
     fi
 
-    # [blinux] is added only now. pacstrap reads mkarchroot's -C config on the
-    # host, where file:///srv/blinux-repo doesn't exist; it does in the chroot,
-    # once sync_chroot_repo has copied the repository there.
-    if ! grep -qx "\[$REPO_NAME\]" "$root/etc/pacman.conf"; then
-        printf '\n[%s]\nSigLevel = Optional TrustAll\nServer = file:///srv/blinux-repo\n' \
-            "$REPO_NAME" >>"$root/etc/pacman.conf"
-    fi
+    # [blinux] points at the repository on the host: devtools' arch-nspawn
+    # bind-mounts every file:// server of the chroot's pacman.conf at the same
+    # path. It is added only after mkarchroot, so that an empty or missing
+    # repository can't break pacstrap, and rewritten on every run, in case
+    # REPO_DIR has changed.
+    local conf="$root/etc/pacman.conf"
+    awk -v sect="[$REPO_NAME]" '
+        $0 == sect { skip = 1; next }
+        /^\[/ { skip = 0 }
+        !skip
+    ' "$conf" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$conf.new" # and trailing blank lines
+    printf '\n[%s]\nSigLevel = Optional TrustAll\nServer = file://%s\n' \
+        "$REPO_NAME" "$REPO_DIR" >>"$conf.new"
+    mv "$conf.new" "$conf"
     sync_chroot_repo
 }
 
 sync_chroot_repo() {
+    # arch-nspawn bind-mounts REPO_DIR, so pacman sees new packages at once.
     [[ "$MODE" == chroot ]] || return 0
-    mkdir -p "$CHROOT_DIR/root/srv/blinux-repo"
-    rsync -a --delete "$REPO_DIR/" "$CHROOT_DIR/root/srv/blinux-repo/"
     arch-nspawn "$CHROOT_DIR/root" pacman -Syu --noconfirm >/dev/null
 }
 

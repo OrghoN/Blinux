@@ -6,7 +6,7 @@
 load helpers
 
 setup() {
-    setup_stubs arch-nspawn rsync
+    setup_stubs arch-nspawn
     export BUILD_DIR="$BATS_TEST_TMPDIR/build"
     export REPO_DIR="$BATS_TEST_TMPDIR/repo"
     CHROOT="$BUILD_DIR/chroot/root"
@@ -52,14 +52,43 @@ build_repo() {
     ! grep -q '^\[blinux\]' "$BATS_TEST_TMPDIR/mkarchroot.conf"
 }
 
-@test "[blinux] is in the chroot's pacman.conf exactly once, even after two runs" {
+@test "[blinux] in the chroot points at the repository on the host" {
+    # arch-nspawn bind-mounts file:// servers from the host at the same path.
     build_repo
     [ "$status" -eq 0 ]
+    grep -A2 '^\[blinux\]' "$CHROOT/etc/pacman.conf" | grep -qx "Server = file://$REPO_DIR"
+}
+
+@test "[blinux] is in the chroot's pacman.conf once, and the file is stable over runs" {
+    build_repo
+    [ "$status" -eq 0 ]
+    build_repo
+    [ "$status" -eq 0 ]
+    cp "$CHROOT/etc/pacman.conf" "$BATS_TEST_TMPDIR/second"
     build_repo
     [ "$status" -eq 0 ]
     [ "$(grep -c '^\[blinux\]' "$CHROOT/etc/pacman.conf")" -eq 1 ]
-    grep -A2 '^\[blinux\]' "$CHROOT/etc/pacman.conf" | grep -qx 'Server = file:///srv/blinux-repo'
+    diff "$BATS_TEST_TMPDIR/second" "$CHROOT/etc/pacman.conf"
     [ "$(grep -c '^mkarchroot' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "a new REPO_DIR replaces the old [blinux] server, and keeps the other repos" {
+    build_repo
+    [ "$status" -eq 0 ]
+    local repos_before
+    repos_before="$(grep -c '^\[' "$CHROOT/etc/pacman.conf")"
+    REPO_DIR="$BATS_TEST_TMPDIR/elsewhere" build_repo
+    [ "$status" -eq 0 ]
+    grep -A2 '^\[blinux\]' "$CHROOT/etc/pacman.conf" | grep -qx "Server = file://$BATS_TEST_TMPDIR/elsewhere"
+    ! grep -qx "Server = file://$REPO_DIR" "$CHROOT/etc/pacman.conf"
+    [ "$(grep -c '^\[' "$CHROOT/etc/pacman.conf")" -eq "$repos_before" ]
+}
+
+@test "a relative REPO_DIR becomes an absolute file:// URL" {
+    cd "$BATS_TEST_TMPDIR"
+    REPO_DIR=rel/x86_64 build_repo
+    [ "$status" -eq 0 ]
+    grep -qx "Server = file://$BATS_TEST_TMPDIR/rel/x86_64" "$CHROOT/etc/pacman.conf"
 }
 
 @test "a half-made chroot from an earlier failed run is removed and rebuilt" {
@@ -72,11 +101,11 @@ build_repo() {
     [ -f "$CHROOT/.arch-chroot" ]
 }
 
-@test "the chroot's repository is synced and pacman updated inside it" {
+@test "pacman is updated inside the chroot, and nothing is copied into it" {
     build_repo
     [ "$status" -eq 0 ]
-    grep -q "^rsync -a --delete $REPO_DIR/ $CHROOT/srv/blinux-repo/$" "$STUB_LOG"
     grep -q "^arch-nspawn $CHROOT pacman -Syu --noconfirm$" "$STUB_LOG"
+    [ ! -e "$CHROOT/srv" ]
 }
 
 @test "chroot mode refuses to run without root" {
