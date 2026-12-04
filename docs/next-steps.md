@@ -22,7 +22,7 @@ If `markdownlint-cli2` or `lychee` isn't in the official repositories, install i
 
 ## 2. See whether CI has run on main
 
-Pushing `main` started `ci.yml`. List its runs, and if the last one failed, print only the failed steps' logs. `nightly.yml` and `testing-repo.yml` may also have run, and the testing one fails until step 6 is done.
+Pushing `main` started `ci.yml`. Until commit `2893036`, its `lint` and `unit` jobs failed on every push, so `packages` and the later jobs never ran. See [make-fixes-log.md](make-fixes-log.md). List its runs, and if the last one failed, print only the failed steps' logs. `nightly.yml` and `testing-repo.yml` may also have run, and the testing one fails until step 6 is done.
 
 ```sh
 gh run list --limit 10
@@ -31,7 +31,7 @@ gh run view --log-failed
 
 ## 3. Run the fast checks locally, with every tool present
 
-`STRICT=1` makes lint fail when a tool is missing, the way CI does. Both pass as of commit `50c0037`: lint with every tool, and 78 of 78 unit tests.
+`STRICT=1` makes lint fail when a tool is missing, the way CI does. Both pass as of commit `2893036`: lint with every tool, and 79 of 79 unit tests. CI runs the unit tests as root, so to check that locally without sudo, run them in a user namespace: `unshare --map-root-user --map-auto bats -r tests/unit`.
 
 ```sh
 make lint STRICT=1

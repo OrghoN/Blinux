@@ -18,6 +18,7 @@ gh run view --log-failed
 # ---- 3. Run the fast checks locally, with every tool present
 make lint STRICT=1
 make unit
+unshare --map-root-user --map-auto bats -r tests/unit  # as root, the way CI runs it
 make fmt  # only if lint fails on formatting
 
 # ---- 4. Build the packages and the ISO locally

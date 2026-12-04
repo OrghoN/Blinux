@@ -10,9 +10,12 @@ Written on 2026-12-04. This logs the work that followed [make-failures.md](make-
 | shfmt splits `[ml-cuda]=` into `[ml - cuda]=` | New unit test that fails if any key is split this way | Fails on the bug, passes on the fix |
 | markdownlint failed with 468 issues | `.markdownlint-cli2.yaml` sets the house style, and `--fix` plus one manual edit fixed the rest | `lint-docs` passes, lychee included |
 | The clean chroot was never created | Rewrote `ensure_chroot` in `scripts/build-repo.sh` | 6 new unit tests. 5 of them fail on the old code |
+| CI's unit job failed 3 tests since the start, because it runs as root | The root checks became stubbable, and makepkg runs as `nobody` under root | 79 of 79 pass as root and as a normal user |
 | The next steps didn't cover any of this | Updated next-steps.md, next-steps.sh and build-log.md | Step 4 now starts with the cleanup |
 
-At the end, `make lint STRICT=1` passes with every tool present: shellcheck, shfmt, the package-list, config and meta checks, markdownlint and lychee (0 broken links). `make unit` passes 78 of 78 tests. There were 71 before.
+At the end, `make lint STRICT=1` passes with every tool present: shellcheck, shfmt, the package-list, config and meta checks, markdownlint and lychee (0 broken links). `make unit` passes 79 of 79 tests, both as a normal user and as root, the way CI runs them. There were 71 before.
+
+After the first push, CI's `lint` job passed for the first time. Its `unit` job still failed 3 tests. They had failed in CI since the first push on 2026-11-25, but never locally, because CI runs as root. That's fixed in `2893036`; see below.
 
 **Not done:** plan step 5. Removing the root-owned `build/chroot` and running `make packages` again both need sudo, and this session had no password. Those commands are now at the top of step 4 in [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally).
 
@@ -74,13 +77,29 @@ The new `tests/unit/build-repo.bats` runs the script with `--only nothing-matche
 
 Against the old `ensure_chroot` (with only its root check changed to `id -u`), tests 1 to 5 fail and test 6 passes. Against the new one, all six pass. The README's unit test count went from "about 70" to "about 80".
 
-### This commit: Docs: make fixes log, and next steps after the fixes
+### `a12269c` Docs: make fixes log, and next steps after the fixes
 
 - This file.
 - [next-steps.md](next-steps.md) has a status note at the top. Step 3 records that lint and unit pass, and mentions `make fmt`. Step 4 now starts by removing the half-made chroot, then runs a quick chroot check with `--force --only blinux-tools blinux-config` and a `grep` for `[blinux]`, then the full build. Each log is written with `tee`, not `tee -a`. [next-steps.sh](next-steps.sh) has the same commands.
 - [make-failures.md](make-failures.md) has a status line pointing here.
 - Open item 1 in [build-log.md](build-log.md#open-items) links to both notes.
 
+### `2893036` Unit tests pass as root, the way CI runs them
+
+Pushing `a12269c` started `ci.yml`. `lint` passed. `unit` failed on 3 tests: the two `blinux-aster-setup` tests and the `.SRCINFO` test. The run for `5382a25` on 2026-11-25 had failed on the same three, so this was older than this session's changes. The new chroot and split-key tests passed in CI.
+
+The cause is that CI's `unit` job runs as root, in an `archlinux:base-devel` container:
+
+- `blinux-aster-setup` refuses root, so both tests stopped at that check.
+- `makepkg` refuses root before it even reads `--printsrcinfo`, so every package came out as stale. aster-math was reported only because it's first.
+
+I reproduced exactly those 3 failures locally, without sudo, by running the suite as root in a user namespace: `unshare --map-root-user --map-auto bats -r tests/unit`. The fixes:
+
+- `blinux-aster-setup` checks for root with `id -u`. A new `stub_uid` helper in `tests/unit/helpers.bash` writes a stub `id` that reports a given UID. The two tests use `stub_uid 1000`, and a new test uses `stub_uid 0` to check that the script refuses root before asking anything. That test fails on the old script. `tests/unit/build-repo.bats` uses the helper too, instead of its own stub.
+- As root, the `.SRCINFO` test copies each package directory to a `mktemp -d` directory owned by `nobody`, and runs `makepkg` there as `nobody` with `runuser`. Running it in place didn't work: `nobody` can't enter the checkout (here, `/home/orgho` is private) or write `BUILDDIR` there. To check that the test still catches a stale `.SRCINFO` as root, I appended a line to a PKGBUILD: the test failed.
+
+79 of 79 pass in the namespace as root, and 79 of 79 pass as a normal user. `make lint STRICT=1` passes.
+
 ## What's next
 
-Step 4 of [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally), run with sudo. The chroot setup is now tested only against stubs, so the first real run is still what proves it. If it fails, the log line to look for is `==> Creating clean chroot in .../build/chroot/root`, and whatever `mkarchroot` prints after it. CI's `packages` job runs the same script in a fresh container, so the push also tests it there: `gh run list` and `gh run view --log-failed`, as in step 2.
+Step 4 of [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally), run with sudo. The chroot setup is now tested only against stubs, so the first real run is still what proves it. If it fails, the log line to look for is `==> Creating clean chroot in .../build/chroot/root`, and whatever `mkarchroot` prints after it. CI's `packages` job runs the same script in a fresh container, so a push tests it there too, once `lint` and `unit` pass: `gh run list` and `gh run view --log-failed`, as in step 2. To check locally whether a test passes as root, the way CI runs it, use `unshare --map-root-user --map-auto bats -r tests/unit`.
