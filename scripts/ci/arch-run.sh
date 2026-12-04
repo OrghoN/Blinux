@@ -24,6 +24,9 @@ docker run --rm --privileged "${mounts[@]}" "${env_args[@]}" -w /src "$image" \
         pkgs="$1"; shift
         # shellcheck disable=SC2086
         pacman -Syu --noconfirm --needed git rsync $pkgs >/dev/null
+        # systemd-nspawn (arch-nspawn, mkarchroot) needs the host to have a
+        # machine ID, and the archlinux Docker image ships without one.
+        [[ -s /etc/machine-id ]] || systemd-machine-id-setup >/dev/null
         id builder >/dev/null 2>&1 || useradd -m builder
         echo "builder ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/builder
         git config --global --add safe.directory /src
