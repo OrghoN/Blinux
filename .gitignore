@@ -17,3 +17,5 @@ __pycache__/
 /tests/integration/artifacts/
 # local make logs (docs/next-steps.md writes them here)
 /docs/*.log
+# command logs written by the logged helper in docs/next-steps.md
+/logs/

@@ -74,9 +74,12 @@ repo:
 
 packages: repo packages-tests
 
+# Both need root: pacman -Sy into a scratch database, and pacstrap.
+AS_ROOT := $(if $(filter 0,$(shell id -u)),,$(SUDO))
+
 packages-tests:
-	tests/packages/resolve-matrix.sh
-	$(if $(filter 0,$(shell id -u)),,$(SUDO)) tests/packages/smoke.sh
+	$(AS_ROOT) tests/packages/resolve-matrix.sh
+	$(AS_ROOT) tests/packages/smoke.sh
 
 # ---------------------------------------------------------------- layer 4/5
 iso:
