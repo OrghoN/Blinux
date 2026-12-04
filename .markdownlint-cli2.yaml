@@ -1,0 +1,6 @@
+# markdownlint-cli2 settings for README.md and docs/ (make lint-docs).
+config:
+  MD013: false # one paragraph per line, on purpose
+  MD060: false # tables are written compactly, as |---|---|
+  MD010:
+    ignore_code_languages: [make] # Makefile snippets need real tabs

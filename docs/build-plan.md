@@ -3,6 +3,7 @@
 > **Status (2026-11-25):** this plan has been implemented; see [build-log.md](build-log.md)
 > for what was built, how it was verified, and where the implementation deliberately
 > differs from the plan below:
+>
 > - the installer uses plain Arch tools instead of wrapping archinstall
 > - Emacspeak and AsTeR live in `/opt/emacspeak`, Raman's layout and the one the
 >   author's dotfiles load from
@@ -69,7 +70,7 @@ The audio stack copies the author's working machine: **PulseAudio** is the sound
 
 ### 1. Repository layout
 
-```
+```text
 blinux/
 ├── README.md
 ├── docs/
@@ -218,6 +219,7 @@ Graphics drivers are chosen **at install time**. The installer detects the GPU (
 | 3. NVIDIA proprietary + CUDA | choice 2 + `cuda`, `cudnn`; if `blinux-ml` is also chosen, it swaps `python-pytorch` for `python-pytorch-cuda` (i.e. installs `blinux-ml-cuda`) | NVIDIA GPU and GPU compute wanted |
 
 For choices 2 and 3, the installer also:
+
 - adds `nvidia_drm.modeset=1` to the kernel command line so GNOME stays on Wayland (see "Display"),
 - adds the `nvidia` modules to `mkinitcpio.conf` and rebuilds the initramfs,
 - installs a pacman hook so that kernel updates rebuild the initramfs.
@@ -244,6 +246,7 @@ It depends on the accessibility and desktop package lists and installs:
 **Option A (recommended to start):** a `blinux-install` shell script that wraps `archinstall` with a JSON config (`--config blinux.json`). Use `archinstall`'s menu-free mode, with the script asking the few required questions through plain line-by-line `read` prompts. These work well with espeakup; curses menus don't.
 
 Questions to ask:
+
 1. Target disk (list with size and model, read aloud, confirm twice).
 2. Encryption yes/no, and the passphrase.
 3. Console speech on the installed system (espeakup through PulseAudio)? Default no, matching the author's machine.
@@ -324,10 +327,12 @@ Packaging: `pkgbuilds/dectalk/` (Software DECtalk) and `pkgbuilds/aster-math/` (
 ### 14. HEP and ML stacks
 
 **HEP (`packages/hep.txt`)**
+
 - `root` (already on the author's machine), `geant4` + datasets (AUR, large), `hepmc3`, `pythia8`, `fastjet`, `lhapdf`, `delphes` (AUR), `python-uproot`, `python-awkward`, `python-hist`, `python-scikit-hep` bits.
 - `gcc`, `clang`, `cmake`, `ninja`, `gfortran`, `boost`, `eigen`, `gsl`.
 
 **ML (`packages/ml.txt`)**
+
 - `python`, `python-pip`, `python-numpy`, `python-scipy`, `python-pandas`, `python-scikit-learn`, `python-matplotlib`, `jupyterlab` (note: Jupyter's web UI has mixed screen-reader support. Also provide `emacs-jupyter` / `ein` and plain `ipython`).
 - `python-pytorch` (CPU) and `python-jax` in `blinux-ml`. `cuda`, `cudnn` and `python-pytorch-cuda` are only in `blinux-ml-cuda`, which is installed only when the NVIDIA + CUDA driver choice is made.
 - `uv` or `python-poetry` for per-project environments, `conda`/`micromamba` optional for HEP compatibility.
@@ -487,6 +492,7 @@ The README is the entry point. A blind user will read it with a screen reader be
 
 1. **What Blinux is**: a short explanation of the components (espeakup, Orca, GNOME on Wayland, the PulseAudio + PipeWire setup, Emacspeak, AsTeR, zsh, yay) and what is base vs optional.
 2. **Building the ISO** (on an existing Arch machine):
+
    ```sh
    sudo pacman -S --needed archiso devtools git
    git clone https://github.com/OrghoN/Blinux.git
@@ -494,9 +500,11 @@ The README is the entry point. A blind user will read it with a screen reader be
    ./scripts/build-repo.sh      # builds yay, emacspeak, dectalk, aster-math, blinux-* into ./repo
    sudo ./scripts/build-iso.sh  # runs mkarchiso, writes out/blinux-*.iso
    ```
+
 3. **Writing the USB stick**: `lsblk`, then `sudo dd if=out/blinux-<date>-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync`, with a warning about choosing the right device.
 4. **Booting and installing**: what you'll hear (the boot menu defaults to speech after a short timeout), then `blinux-install`, and a list of every question it asks (disk, encryption, console speech, user, microcode, graphics driver/CUDA, optional stacks, dotfiles).
 5. **After first boot**: commands for each opt-in:
+
    ```sh
    sudo blinux-console-speech enable     # espeakup on the TTY via PulseAudio
    sudo blinux-drivers                    # switch to NVIDIA / NVIDIA + CUDA later
@@ -504,6 +512,7 @@ The README is the entry point. A blind user will read it with a screen reader be
    sudo pacman -S blinux-aster           # AsTeR spoken math
    git clone https://github.com/OrghoN/.dotfiles ~/.dotfiles   # then that repo's bootstrap
    ```
+
 6. **Building Emacspeak and AsTeR by hand**: Raman's command sequences from "Emacs, Emacspeak and AsTeR", with links to the manual and blog post, for people who aren't on Blinux.
 7. **Running the tests**: `make lint`, `make unit`, `make test-iso`, etc., what each layer covers, and how to grab CI artifacts (WAVs, serial logs) when a test fails.
 8. **Releases and repos**: where ISOs and checksums are, how to verify the signature (`gpg --verify`), and how to enable `[blinux-testing]`.

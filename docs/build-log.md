@@ -39,6 +39,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - **The README:** a full explanation and the command sequence, from building the ISO through to troubleshooting audio.
 
 **What I verified here:**
+
 - All lint checks and unit tests pass locally.
 - Emacspeak 60.0 and aster-math were built for real with `makepkg`, and both pass their `check()`.
 - Every Blinux data package was built and its contents inspected.
@@ -85,6 +86,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 ### Step by step
 
 **1. Scaffold** (`6ef09ca`)
+
 - `profile/` is a copy of archiso 88's `releng`, rebranded.
 - **Makefile:** every target the plan names, with `STRICT=1` for CI.
 - **`scripts/build-repo.sh`:**
@@ -99,12 +101,14 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - **`ci.yml` and `testing-repo.yml`:** every action is pinned to a commit SHA (all releases more than two weeks old), with Dependabot and a PR template.
 
 **2. Speech by default** (`dfb1489`)
+
 - systemd-boot: `default 02-archiso-speech-linux.conf`, `timeout 5`, with the speech entry sorted first.
 - syslinux: `DEFAULT archspeech`, `TIMEOUT 50`.
 - GRUB (both `grub.cfg` and `loopback.cfg`): `default=archlinux-accessibility`, `timeout=5`, with the speech entry listed first.
 - The motd is plain text with no ANSI colour codes, which speakup would read aloud. The root prompt is `%~ %#`.
 
 **3. Package lists** (`660a397`)
+
 - **The stack lists:** `base.txt` (70 entries, with `@gnome` expanded at generation time), plus `aster`, `docs`, `hep`, `ml` and `ml-cuda`.
 - **The install-time choices:** `microcode`, `drivers-open`, `drivers-nvidia` and `cuda`.
 - **The rest:** `iso`, `aur`, and `ignore` (personal apps, fonts and extra kernels from your machine).
@@ -114,6 +118,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
   - `cl-asdf-flv` (in the AsTeR stack), and `texlive-binextra` and `texlive-pictures` (in the docs stack).
 
 **4. `blinux-config`** (`6f20d58`)
+
 - **dconf:** the screen reader on at the greeter (`/etc/dconf/db/gdm.d`) and in every session (`local.d`), animations off, and a larger cursor. `dconf update` runs from the package's install script.
 - **Speech:** a speech-dispatcher `clients/00-blinux.conf` with `AudioOutputMethod "pulse"` and eSpeak NG. It's included from `speechd.conf`, so the file owned by the speech-dispatcher package isn't edited.
 - **Wayland:** `/usr/lib/environment.d/50-blinux-wayland.conf` sets `QT_QPA_PLATFORM=wayland;xcb`, `MOZ_ENABLE_WAYLAND` and Qt's AT-SPI switches.
@@ -122,6 +127,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - **Console speech templates:** `blinux-console-speech enable` writes a PulseAudio drop-in, which loads `module-native-protocol-unix auth-anonymous=1 socket=/tmp/blinux-pulse.sock`, and an espeakup drop-in setting `PULSE_SERVER=unix:/tmp/blinux-pulse.sock`. It then enables espeakup.
 
 **5. Installer** (`c76a346`)
+
 - **Libraries:** `tools/lib/common.sh` (prompts, `runcmd` and dry-run handling), `detect.sh`, `drivers.sh`, `packages.sh` and `install.sh` (the 11 steps).
 - **Detection:**
   - GPUs are read from `lspci -mm -nn`. NVIDIA cards count as Turing or newer when the chip name starts with TU, GA, AD, GH or GB; older cards don't get `nvidia-open`.
@@ -136,12 +142,14 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - **A bug found while writing it:** `cryptsetup` was first piped through the background "still working" wrapper. Bash gives background jobs `/dev/null` as stdin, so the passphrase would have been lost. Encryption now runs in the foreground.
 
 **6. Emacspeak** (`57d1e45`)
+
 - The package builds 60.0 (the newest release, above AsTeR's "57.0 or later") with `make config && make` and `make -C servers/native-espeak`, then runs `npm ci` in `js/node`.
 - `check()` loads `tclespeak.so` into `tclsh`, checks that MathJax and the Speech Rule Engine load, and loads `emacspeak-setup.el` in batch Emacs.
 - I dropped `emacspeak-preamble.elc`, because it had the build directory baked into `emacspeak-xslt-directory`. A test of the relocated tree then computed the right path.
 - `50-emacspeak.el` skips loading Emacspeak if your own init already loads `emacspeak-setup`, as your dotfiles do, or if `BLINUX_NO_EMACSPEAK` is set.
 
 **7. AsTeR** (`a93e3bc`)
+
 - aster-math is pinned to commit `8e4e4dd` (2023-08-17), installed to `/opt/emacspeak/aster-math`, and built with `sbcl --script aster.lisp` plus the flex lexer.
 - The lexer is K&R-era C, which GCC 15's C23 default rejects (`error: prototype declaration`), so it's built with `-std=gnu17`. The local build works, and the lexer turns `$x^2$` into `(inline-math "x" "^" (math-number "2"))`.
 - **DECtalk is never built or published by Blinux.** `tools/share/local-pkgbuilds/` holds two build recipes, `dectalk` and `emacspeak-dtk-server`, which `blinux-aster-setup` builds with `makepkg -si` on the user's machine after the licence notice.
@@ -152,6 +160,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
   - It resolves names with `pacman -Sp -dd`. Without `-dd`, pacman computed a whole transaction against your machine, which is part-way through an upgrade, so `gcc-fortran` and `glibc` looked missing and were "provided" by junk AUR packages (`gcc-git`, `glibc-eac`).
 
 **8. Dotfiles** (`234cfee`)
+
 - `blinux-dotfiles` always runs as the user. The installer calls it with `arch-chroot ... runuser -l USER -c 'blinux-dotfiles --as-user ...'`.
 - If the repo has its own `blinux-bootstrap`, `bootstrap.sh`, `install.sh` or `setup.sh`, it runs that and stops.
 - Otherwise it links files the way your dotfiles README does:
@@ -162,6 +171,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - It copies the system oh-my-zsh to `~/.oh-my-zsh` and links powerlevel10k into it, because your `.zshrc` expects both there. It also adds `export dotfiles=...` to `~/.zshenv`.
 
 **9. Meta-packages and drivers** (`bcbf207`)
+
 - `scripts/gen-meta.sh` generates the `blinux-meta` package from the stack lists. Groups are expanded, because a pacman dependency can't name a group.
 - `pkgrel` is bumped only when the dependency set changes. `--check` is part of `make lint`.
 - `blinux-ml-cuda` depends on `blinux-ml` plus `python-pytorch-cuda`, which provides `python-pytorch`.
@@ -171,6 +181,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
   - It records the choice in `/etc/blinux/graphics`.
 
 **10. Testing suite** (`d7e96e7`, `92fe236`)
+
 - **Layer 1:** `check-package-lists.sh` (the deny-list, nothing proprietary in base, the base essentials, no duplicates, every package exists), `check-configs.sh`, and `check-readme-commands.sh`.
   - `check-configs.sh` checks that dconf compiles, sudoers parses, Elisp byte-compiles and zsh parses. It also checks that drop-ins and hooks are well-formed, that the fixtures match the schema, that speech is the boot default in all three loaders, and that nothing sets `WaylandEnable=false`.
   - `check-readme-commands.sh` checks that README shell blocks parse and name real scripts, tools and make targets.
@@ -184,6 +195,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - **Layer 6:** `tests/manual/release-checklist.md`.
 
 **11. CD** (`c899d03`)
+
 - `nightly.yml`: rebuild everything with `--force`, heavy smoke tests, the QEMU matrix and a11y, and a `nightly-failure` issue kept open while anything fails.
 - `upstream.yml`: `scripts/bump-upstream.sh` checks Emacspeak releases (nvchecker), aster-math and DECtalk commits, and re-pins the AUR lock, then opens a pull request.
 - `release.yml`: refuses to run without `keys/blinux.asc`. It builds and signs, builds the ISO, enforces the 2 GiB asset limit, runs the full suite on that ISO, publishes the stable repo, and creates the draft release with the checklist attached.
