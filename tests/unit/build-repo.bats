@@ -368,10 +368,18 @@ build_aur() {
     grep -qx '  make' "$BATS_TEST_TMPDIR/built-PKGBUILD"
 }
 
-# fake_tree as a git repository with one commit, and fakepkg at pkgver=1.
+# fake_tree as a git repository with one commit, its package renamed to
+# $FAKE (default blinux-fake: only blinux-* packages are numbered), at pkgver=1.
 fake_git_tree() {
     fake_tree
-    echo 'pkgver=1' >"$T/pkgbuilds/fakepkg/PKGBUILD"
+    FAKE="${FAKE:-blinux-fake}"
+    if [[ "$FAKE" != fakepkg ]]; then
+        mv "$T/pkgbuilds/fakepkg" "$T/pkgbuilds/$FAKE"
+        echo "$FAKE" >"$T/pkgbuilds/ORDER"
+        sed -i "s/fakepkg/$FAKE/" "$T/pkgbuilds/$FAKE/.SRCINFO"
+        export MAKEPKG_LIST="$BUILD_DIR/pkgs/$FAKE/$FAKE-1-1-any.pkg.tar.zst"
+    fi
+    echo 'pkgver=1' >"$T/pkgbuilds/$FAKE/PKGBUILD"
     echo readme >"$T/README"
     git -C "$T" init -q
     tree_commit "first"
@@ -384,7 +392,7 @@ tree_commit() {
 }
 
 staged_version() {
-    sed -n 's/^pkgver=//p' "$BUILD_DIR/pkgs/fakepkg/PKGBUILD"
+    sed -n 's/^pkgver=//p' "$BUILD_DIR/pkgs/$FAKE/PKGBUILD"
 }
 
 @test "a local package's version counts the commits that touched its sources" {
@@ -392,12 +400,12 @@ staged_version() {
     build_fake
     [ "$status" -eq 0 ]
     [ "$(staged_version)" = 1.1 ]
-    echo '# a change' >>"$T/pkgbuilds/fakepkg/PKGBUILD"
-    tree_commit "change fakepkg"
+    echo '# a change' >>"$T/pkgbuilds/$FAKE/PKGBUILD"
+    tree_commit "change the package"
     build_fake
     [ "$(staged_version)" = 1.2 ]
     # The source keeps its own pkgver; only the staged copy is numbered.
-    grep -qx 'pkgver=1' "$T/pkgbuilds/fakepkg/PKGBUILD"
+    grep -qx 'pkgver=1' "$T/pkgbuilds/$FAKE/PKGBUILD"
 }
 
 @test "a commit that doesn't touch a package's sources leaves its version alone" {
@@ -411,7 +419,7 @@ staged_version() {
 
 @test "uncommitted changes add the time, which sorts between two commits" {
     fake_git_tree
-    echo '# not committed yet' >>"$T/pkgbuilds/fakepkg/PKGBUILD"
+    echo '# not committed yet' >>"$T/pkgbuilds/$FAKE/PKGBUILD"
     build_fake
     [ "$status" -eq 0 ]
     local v
@@ -423,7 +431,7 @@ staged_version() {
 
 @test "a shallow clone stops the build instead of numbering versions wrongly" {
     fake_git_tree
-    echo '# 2' >>"$T/pkgbuilds/fakepkg/PKGBUILD"
+    echo '# 2' >>"$T/pkgbuilds/$FAKE/PKGBUILD"
     tree_commit second
     local shallow="$BATS_TEST_TMPDIR/shallow"
     git clone -q --depth 1 "file://$T" "$shallow"
@@ -440,6 +448,18 @@ staged_version() {
     [ "$status" -eq 0 ]
     [ "$(staged_version)" = 1 ]
     rm -rf "$T/.git"
+    build_fake
+    [ "$status" -eq 0 ]
+    [ "$(staged_version)" = 1 ]
+}
+
+@test "a package with an upstream version, not named blinux-*, keeps its pkgver" {
+    # emacspeak 60.0 became 60.0.2, and its source URL, built from pkgver,
+    # was a 404.
+    FAKE=fakepkg
+    fake_git_tree
+    echo '# a change' >>"$T/pkgbuilds/fakepkg/PKGBUILD"
+    tree_commit "change fakepkg"
     build_fake
     [ "$status" -eq 0 ]
     [ "$(staged_version)" = 1 ]

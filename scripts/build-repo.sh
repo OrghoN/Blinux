@@ -184,8 +184,10 @@ stage_local() {
             sources+=(keys)
             ;;
     esac
+    # Only Blinux's own packages: emacspeak and aster-math carry their upstream
+    # version, which their source URLs are built from.
     base="$(sed -n 's/^pkgver=//p' "$dest/PKGBUILD")"
-    if [[ -n "$base" ]]; then
+    if [[ "$pkg" == blinux-* && -n "$base" ]]; then
         version="$(source_version "$base" "${sources[@]}")" || exit 1
         sed -i "s/^pkgver=.*/pkgver=$version/" "$dest/PKGBUILD"
     fi
