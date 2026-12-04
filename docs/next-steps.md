@@ -1,6 +1,6 @@
 # Next steps
 
-Rewritten on 2026-12-04, after the first local `make packages` and `make iso` runs. Their logs showed three problems, fixed in commits `70774c1` and `6498f12`; see [make-fixes-log.md](make-fixes-log.md#the-first-local-build-hepmc-and-the-iso-script). This replaces the earlier versions of this file.
+Rewritten on 2026-12-04, after the first local `make packages` and `make iso` runs. Their logs showed three problems, fixed in commits `70774c1` and `6498f12`; see [make-fixes-log.md](make-fixes-log.md#the-first-local-build-hepmc-and-the-iso-script). Updated the same day after the first smoke test run: two broken checks, explained and fixed in [smoke-test-failure.md](smoke-test-failure.md).
 
 Every command is also in [next-steps.sh](next-steps.sh), one per line, in the same order, so you can copy them one at a time. Don't run that file as a whole: some steps need you to look at a result before going on. Run everything from the top of the repository.
 
@@ -9,12 +9,12 @@ Every command is also in [next-steps.sh](next-steps.sh), one per line, in the sa
 | Area | State |
 | --- | --- |
 | Tools | All installed: devtools, archiso, QEMU, bats, shellcheck, shfmt, markdownlint, lychee, `gh` (logged in), and the test venv in `.venv` |
-| `make lint STRICT=1`, `make unit` | Pass locally, as your user and as root (99 tests). Passed in CI at the last push. |
-| Your local package build | The chroot works, and `[blinux]` points at `repo/x86_64`. auctex, fastjet, `blinux-tools` and `blinux-config` are built. The build stopped at **hepmc**: ROOT 6.42's CMake config refers to a target, `uring::uring`, that it never defines. `6498f12` adds a patch for hepmc, applied automatically from `packages/aur-patches/`. |
-| `make packages-tests` | Failed with `target not found: blinux-base`, only because the build stopped before `blinux-base` was made. No fix needed: it reruns in step 3. |
+| `make lint STRICT=1`, `make unit` | Pass locally, as your user and as root (102 tests). Passed in CI at the last push. |
+| Your local package build | Done: every package is in `repo/x86_64`, hepmc included, with its patch from `packages/aur-patches/`. Only `blinux-keyring` is skipped, until step 6. |
+| `make packages-tests` | The resolution matrix passes, 48/48, locally and in CI. The smoke tests failed `blinux-tools` locally, and `blinux-tools` and `yay` in CI. Both were faults in the test, not the packages: see [smoke-test-failure.md](smoke-test-failure.md). Fixed, but not yet run, since it needs root: step 3 reruns it. |
 | `make iso` | Failed with `scripts/build-iso.sh: command not found`: the script had never been marked executable in git. Fixed in `70774c1`. |
-| Commits `70774c1`, `6498f12` and this rewrite | Committed locally, **not pushed yet**. Step 1 pushes them. |
-| CI `packages` job | The last run stopped at fastjet: the GitHub runner couldn't connect to fastjet.fr. The run before built fastjet fine, and fastjet.fr answers from here, so this was a passing network failure. Step 1 says how to rerun. |
+| The smoke test fix | Committed locally, **not pushed yet**. Step 1 pushes it. |
+| CI `packages` job | The run for `675810e` built every package and passed the resolution matrix, then failed the smoke tests above. A download that can't connect, as fastjet.fr once did, is a network failure: step 1 says how to rerun. |
 | CI `testing-repo` workflow | Fails on every push until the signing key exists (step 6): `SIGNING_KEY is empty`. |
 | QEMU tests, signing, release | Not started. |
 
@@ -38,7 +38,7 @@ Commands that ask for a passphrase, or print secrets, are deliberately not logge
 
 ## 1. Push, and record where things stand
 
-Push the three unpushed commits. That starts CI. Then log the tool versions and the repository state.
+Push the unpushed commit. That starts CI. Then log the tool versions and the repository state.
 
 ```sh
 logged 01-push.log git push
@@ -81,27 +81,31 @@ logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 ```
 
-**Check:** each log ends with `# exit status: 0`. The two unit logs end their test list with `ok 99`. If lint fails on formatting after you change something, `make fmt` fixes what it can by itself.
+**Check:** each log ends with `# exit status: 0`. The two unit logs end their test list with `ok 102`. If lint fails on formatting after you change something, `make fmt` fixes what it can by itself.
 
-## 3. Finish the package build
+## 3. Test the packages
 
-Don't start over: the chroot and the four packages already built are fine. Running the build again skips what's already in `repo/x86_64`, and carries on at hepmc, this time with the patch.
-
-The build compiles hepmc, its documentation and its tests, then builds the remaining Blinux packages. If you might close the terminal, run it inside `tmux` (`sudo pacman -S tmux`, then `tmux`, then `source scripts/logged.sh` again inside it). If it stops partway, run the same command again.
+Your package build finished (`logs/03-repo.log`, exit status 0), so there is nothing to rebuild: the smoke test fix only changed the tests. If you change a package later, `sudo scripts/build-repo.sh` rebuilds only what changed:
 
 ```sh
 logged 03-repo.log sudo scripts/build-repo.sh
 ```
 
-**Check:** the log shows `auctex is up to date` and `fastjet is up to date`, then `Patching hepmc with 0001-define-uring-target-for-root.patch` and `Building hepmc`, and ends with `Repository ready` and `# exit status: 0`. If it failed, the cause is just above the end: look for `==> ERROR` or `CMake Error`. `blinux-keyring` is skipped until step 6. That's expected.
+First, run the smoke test that failed on its own. It takes a minute or two:
 
-Then test the packages. The resolution matrix checks that every combination of graphics driver and optional stacks installs without conflicts: 48 combinations. The smoke tests then install each package into a fresh root and run a quick check on it.
+```sh
+logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
+```
+
+**Check:** `ok: blinux-tools`, then `smoke tests passed: blinux-tools` and `# exit status: 0`. If it fails, the FAIL line now gives the exit status, and the lines after it end with the command that failed, from `bash -x`.
+
+Then test all the packages. The resolution matrix checks that every combination of graphics driver and optional stacks installs without conflicts: 48 combinations. The smoke tests then install each package into a fresh root and run a quick check on it.
 
 ```sh
 logged 03-packages-tests.log make packages-tests
 ```
 
-**Check:** `resolution matrix: 48/48 combinations resolve`, no `FAIL:` lines, and `# exit status: 0`.
+**Check:** `resolution matrix: 48/48 combinations resolve`, then `ok:` for yay, blinux-tools, blinux-config, emacspeak and aster-math, `smoke tests passed`, and `# exit status: 0`.
 
 If you ever need a clean start instead, for example after changing the chroot setup, delete the generated folders first. Then build the two small packages to check the chroot, and only then everything:
 

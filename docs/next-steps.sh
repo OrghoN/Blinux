@@ -25,8 +25,9 @@ logged 02-lint.log make lint STRICT=1
 logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 
-# ---- 3. Finish the package build (no clean start: it carries on at hepmc)
+# ---- 3. Test the packages (the build is done; 03-repo.log only if a package changed)
 logged 03-repo.log sudo scripts/build-repo.sh
+logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
 logged 03-packages-tests.log make packages-tests
 # only for a clean start, instead of the two lines above, followed by them:
 logged 03-clean.log sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf build/pkgs build/aur build/sources repo/x86_64

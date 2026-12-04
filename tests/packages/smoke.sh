@@ -23,15 +23,37 @@ command -v pacstrap >/dev/null || {
 work="$(mktemp -d)"
 trap 'umount -R "$work"/root-* 2>/dev/null || true; rm -rf "$work"' EXIT
 conf="$work/pacman.conf"
-cp /etc/pacman.conf "$conf"
-printf '\n[blinux]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$REPO_DIR" >>"$conf"
+# A config of its own, not a copy of the host's: CI's Arch container has
+# NoExtract = etc/pacman.conf (and man pages, docs and locales) in its
+# pacman.conf, which a copy passed on to every root installed here, so yay
+# found no /etc/pacman.conf. Same as resolve-matrix.sh.
+cat >"$conf" <<EOF
+[options]
+Architecture = auto
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+[blinux]
+SigLevel = Optional TrustAll
+Server = file://$REPO_DIR
+EOF
 
 # Checks run inside the chroot, so nothing in them should expand here.
+# They run under pipefail, so never pipe a command into grep -q: grep exits at
+# the first match, the writer dies of SIGPIPE (141) on its next line, and the
+# check fails though the text was found. Capture the output, then grep it.
 # shellcheck disable=SC2016
 declare -A CHECK=(
     [yay]='useradd -m smoke && runuser -u smoke -- yay --version'
     ["blinux-tools"]='blinux-install --help >/dev/null &&
-        blinux-install --dry-run --config /usr/share/blinux/smoke.json | grep -q "Installation complete" &&
+        out="$(blinux-install --dry-run --config /usr/share/blinux/smoke.json)" &&
+        grep -q "Installation complete" <<<"$out" &&
         blinux-drivers --status'
     ["blinux-config"]='test -f /etc/dconf/db/local && test -f /etc/dconf/db/gdm &&
         visudo -cf /etc/sudoers.d/10-blinux-wheel &&
@@ -43,7 +65,8 @@ declare -A CHECK=(
             (unless (featurep (quote emacspeak)) (kill-emacs 1)))" &&
         (cd /opt/emacspeak/js/node && node -e "require(\"speech-rule-engine\"); require(\"mathjax\")")'
     ["aster-math"]='test -x /opt/emacspeak/aster-math/lisp/lexer/lispify &&
-        printf "\$x^2\$" | /opt/emacspeak/aster-math/lisp/lexer/lispify | grep -q inline-math &&
+        out="$(printf "\$x^2\$" | /opt/emacspeak/aster-math/lisp/lexer/lispify)" &&
+        grep -q inline-math <<<"$out" &&
         emacs --batch -Q -L /opt/emacspeak/aster-math/ui --eval "(locate-library \"aster\")"'
     ["blinux-hep"]='root -b -q -e "gROOT->GetVersion()" && python -c "import ROOT"'
     ["blinux-ml"]='python -c "import torch, sklearn, pandas; torch.zeros(1)"'
@@ -72,10 +95,13 @@ for pkg in "${targets[@]}"; do
     if [[ "$pkg" == blinux-tools ]]; then
         cp "$ROOT_DIR/tests/fixtures/install/minimal.json" "$root/usr/share/blinux/smoke.json"
     fi
-    if arch-chroot "$root" bash -euo pipefail -c "${CHECK[$pkg]}" >"$work/$pkg.check" 2>&1; then
+    # -x traces each command to the check log, so a failure shows where it was.
+    status=0
+    arch-chroot "$root" bash -x -euo pipefail -c "${CHECK[$pkg]}" >"$work/$pkg.check" 2>&1 || status=$?
+    if ((status == 0)); then
         echo "ok: $pkg"
     else
-        echo "FAIL: $pkg installed but its check failed" >&2
+        echo "FAIL: $pkg installed but its check failed (exit $status)" >&2
         tail -10 "$work/$pkg.check" >&2
         failed+=("$pkg")
     fi

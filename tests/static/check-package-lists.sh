@@ -54,7 +54,7 @@ done
 for pkg in sof-firmware espeakup espeak-ng orca speech-dispatcher pulseaudio pipewire \
     pipewire-media-session xorg-xwayland gdm yay base-devel git zsh emacs emacspeak \
     blinux-config blinux-tools; do
-    names packages/base.txt | grep -qxF "$pkg" || err "packages/base.txt must include $pkg"
+    grep -qxF "$pkg" <(names packages/base.txt) || err "packages/base.txt must include $pkg"
 done
 
 # --- no duplicates across stack lists
@@ -69,7 +69,10 @@ if [[ "${OFFLINE:-0}" != 1 ]]; then
     mapfile -t aur_pkgs < <(awk '!/^#/ {print $1}' packages/aur.lock)
     known() {
         local p="$1"
-        printf '%s\n' "${local_pkgs[@]}" "${aur_pkgs[@]}" | grep -qxF "$p" && return 0
+        local q
+        for q in "${local_pkgs[@]}" "${aur_pkgs[@]}"; do
+            [[ "$q" == "$p" ]] && return 0
+        done
         pacman -Si "$p" >/dev/null 2>&1 && return 0
         pacman -Sg "$p" >/dev/null 2>&1 && return 0
         # AUR packages may be listed by package name inside a split pkgbase.

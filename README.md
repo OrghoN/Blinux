@@ -180,7 +180,7 @@ make ci
 ```
 
 - `make lint`: static checks. It checks the package lists, including that `pipewire-pulse` never appears and that NVIDIA and CUDA never land in the base stack. It also checks the configs, that every boot loader defaults to speech, and that the commands in this README are real.
-- `make unit`: about 80 bats tests of the installer and helpers, run without touching the system. Hardware detection is checked against recorded output from real machines.
+- `make unit`: about 100 bats tests of the installer and helpers, run without touching the system. Hardware detection is checked against recorded output from real machines.
 - `make packages`: builds the package repository, checks that every combination of drivers and stacks resolves, and installs each package into a fresh chroot to check that it works. Needs sudo.
 - `make test-iso`: boots the ISO in QEMU with KVM, records what it says, checks it with offline speech-to-text, and installs and boots every test case. Choose cases with `CASES="minimal encrypted"` and firmware with `FIRMWARE=uefi`.
 - `make test-a11y`: checks Orca, AT-SPI and Emacspeak inside the installed desktop.
