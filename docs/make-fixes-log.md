@@ -12,12 +12,12 @@ The three problems in make-failures.md are fixed. Fixing them let CI get further
 | 2 | markdownlint failed with 468 issues | `.markdownlint-cli2.yaml` sets the house style, and `--fix` plus one manual edit fixed the rest | `035c242` |
 | 3 | The clean chroot was never created | `ensure_chroot` rewritten: `.arch-chroot` marks a finished chroot, and a half-made one is removed | `50c0037` |
 | 4 | CI's unit job had failed 3 tests since 2026-11-25, because it runs as root | Root checks go through `id -u`, which tests can stub. Under root, the `.SRCINFO` test runs makepkg as `nobody` | `2893036` |
-| 5 | In CI: `systemd-nspawn` found no machine ID | `scripts/ci/arch-run.sh` creates one | `952499a` |
-| 6 | In CI: `systemd-nspawn` needs systemd over D-Bus | A wrapper in the CI container adds `--keep-unit` | `613db39` |
-| 7 | `file:///srv/blinux-repo` was the wrong design: devtools reads a `file://` server as a host path | `[blinux]` points at `repo/x86_64` on the host, and the copy into the chroot is gone | `1d75aaa` |
-| 8 | `resolve-matrix.sh` got duplicate `[core]` sections from the host's config | It writes its own pacman config | `e9e916a` |
-| 9 | `build-repo.sh` called every package "up to date" when makepkg failed, and built nothing | The directory is chowned before makepkg runs, and a failed or empty package list stops the build | `06acbb4` |
-| 10 | auctex's source signature failed: unknown public key | Each `validpgpkeys` entry is imported into the build user's keyring before the build | `b5c70dc` |
+| 5 | In CI: `systemd-nspawn` found no machine ID | `scripts/ci/arch-run.sh` creates one | `d0edaff` |
+| 6 | In CI: `systemd-nspawn` needs systemd over D-Bus | A wrapper in the CI container adds `--keep-unit` | `217d6f7` |
+| 7 | `file:///srv/blinux-repo` was the wrong design: devtools reads a `file://` server as a host path | `[blinux]` points at `repo/x86_64` on the host, and the copy into the chroot is gone | `6ff4e10` |
+| 8 | `resolve-matrix.sh` got duplicate `[core]` sections from the host's config | It writes its own pacman config | `4c9d80a` |
+| 9 | `build-repo.sh` called every package "up to date" when makepkg failed, and built nothing | The directory is chowned before makepkg runs, and a failed or empty package list stops the build | `0f9bce5` |
+| 10 | auctex's source signature failed: unknown public key | Each `validpgpkeys` entry is imported into the build user's keyring before the build | `1febf1f` |
 | 11 | fastjet-contrib and lhapdf: HepForge serves an anti-bot page instead of the tarball | Not fixed: needs your decision on where these sources come from | — |
 
 Problems 7, 9 and 10 would also have stopped `make packages` on your machine. Problems 5 and 6 only affect CI's Docker container.
@@ -28,7 +28,7 @@ At the end, `make lint STRICT=1` passes with every tool present: shellcheck, shf
 
 - **Plan step 5 on this machine.** Removing the root-owned `build/chroot` and running `make packages` both need sudo, and this session had no password. The commands are at the top of step 4 in [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally).
 - **A full `packages` job in CI.** It now gets as far as the fifth package, then stops at a source download that HepForge blocks. See [CI status](#ci-status-at-the-time-of-writing).
-- **`docs/make.log` is in git history.** I committed it by mistake in `4b2958e` and pushed it, then stopped tracking it in `d52a826`. It still exists in that commit. Removing it from history needs a force push to `main`, which I didn't do without asking.
+- **Nothing left about `docs/make.log`.** I committed it by mistake and pushed it, then stopped tracking it. Afterwards it was removed from history; see [Removing docs/make.log from history](#removing-docsmakelog-from-history).
 
 ## The conceptual take
 
@@ -74,9 +74,9 @@ There's a new test in `tests/unit/build-scripts.bats`. It greps every tracked sc
 
 The new `tests/unit/build-repo.bats` stubs `mkarchroot` to behave like devtools': it refuses a directory that exists, and copies its `-C` config into the chroot. Against the old code, 5 of its first 6 tests fail.
 
-### `a12269c` and `4b2958e` Docs
+### `a12269c` and `a966dae` Docs
 
-The first version of this log, a status note in next-steps.md and make-failures.md, and a link from build-log.md. `4b2958e` also committed `docs/make.log` by mistake: `git add docs` picked it up.
+The first version of this log, a status note in next-steps.md and make-failures.md, and a link from build-log.md. The original `4b2958e` also committed `docs/make.log` by mistake, because `git add docs` picked it up. It has since been removed from history, so `a966dae` is that commit without it.
 
 ### `2893036` Unit tests pass as root, the way CI runs them
 
@@ -87,19 +87,19 @@ CI's `unit` job runs as root in an `archlinux:base-devel` container. Three tests
 
 I reproduced the 3 failures, and checked the fixes, with `unshare --map-root-user --map-auto bats -r tests/unit`.
 
-### `d52a826` Stop tracking docs/make.log, and ignore local make logs
+### `0525d2a` Stop tracking docs/make.log, and ignore local make logs
 
 `.gitignore` now has `/docs/*.log`, because next-steps.md writes its logs there.
 
-### `952499a` CI: give the Arch container a machine ID for systemd-nspawn
+### `d0edaff` CI: give the Arch container a machine ID for systemd-nspawn
 
 With the chroot fix, CI's `packages` job reached `mkarchroot` for the first time. `pacstrap` succeeded. `mkarchroot`'s final step, `arch-nspawn ... locale-gen`, failed with "Failed to retrieve machine ID": the archlinux Docker image has no `/etc/machine-id`. `scripts/ci/arch-run.sh` now runs `systemd-machine-id-setup` if it's missing.
 
-### `613db39` CI: run systemd-nspawn with --keep-unit in the Arch container
+### `217d6f7` CI: run systemd-nspawn with --keep-unit in the Arch container
 
 The next error was "Failed to open system bus". `systemd-nspawn` asks PID 1 over D-Bus for a scope to run in, and the container has no systemd. `arch-run.sh` now installs a wrapper as `/usr/local/bin/systemd-nspawn`. The wrapper adds `--keep-unit` and drops the `--slice=` that `arch-nspawn` passes, because that option needs the scope. This affects only CI, never a workstation.
 
-### `1d75aaa` build-repo.sh: point [blinux] at the repository on the host
+### `6ff4e10` build-repo.sh: point [blinux] at the repository on the host
 
 With nspawn working, `arch-nspawn` itself failed: "Failed to clone /srv/blinux-repo". devtools' `arch-nspawn` reads every `file://` server in the chroot's `pacman.conf` as a **host** path, and bind-mounts it into the chroot at the same path. So `file:///srv/blinux-repo` was wrong from the start. Bug B in make-failures.md had the right symptom but the wrong fix. Now:
 
@@ -109,22 +109,22 @@ With nspawn working, `arch-nspawn` itself failed: "Failed to clone /srv/blinux-r
 
 New tests: the server is the host path, the file is identical after a second and a third run, a new `REPO_DIR` replaces the old server without touching the other repositories, and a relative `REPO_DIR` becomes an absolute URL. In CI, the chroot was then created, and `pacman -Syu` ran inside it.
 
-### `e9e916a` resolve-matrix.sh: a pacman config of its own
+### `4c9d80a` resolve-matrix.sh: a pacman config of its own
 
 `make packages-tests` ran in CI for the first time and failed: "could not register 'core' database (database already registered)". The script copied the host's `[options]` with a `sed` range and added `[core]` and `[extra]` itself, so a differently laid out host config produced duplicates. Run locally as root in a namespace, it failed another way: the host's `DownloadUser = alpm` couldn't write into the private `mktemp` folder. The script now writes the whole config itself.
 
 Run locally after the fix, the script works, but all 48 combinations fail. That's expected: the `repo/x86_64` folder on this machine holds only the earlier `nodeps` builds, so `yay`, `emacspeak`, `tclx` and `oh-my-zsh-git` are missing.
 
-### `06acbb4` build-repo.sh: never take a failed package list for "up to date"
+### `0f9bce5` build-repo.sh: never take a failed package list for "up to date"
 
-In the CI run for `e9e916a`, the build step "passed" without building anything. Every package was reported "up to date", even though the repository was empty: the `repo-testing` release doesn't exist yet. The cause was `package_list`. It runs `makepkg --packagelist` as the build user in a folder that root had just created. makepkg failed because it couldn't write there, and its error went to `/dev/null`. An empty list then counted as "every package is already built". The same would happen on a workstation with sudo: `make packages` would build nothing and report success.
+In the CI run for `4c9d80a`, the build step "passed" without building anything. Every package was reported "up to date", even though the repository was empty: the `repo-testing` release doesn't exist yet. The cause was `package_list`. It runs `makepkg --packagelist` as the build user in a folder that root had just created. makepkg failed because it couldn't write there, and its error went to `/dev/null`. An empty list then counted as "every package is already built". The same would happen on a workstation with sudo: `make packages` would build nothing and report success.
 
 - `build_dir` chowns the folder to the build user before makepkg runs at all.
 - `package_list` dies if makepkg fails or lists nothing. Its callers pass that on with `|| exit 1`, because `set -e` is off inside a function called from an `if` condition.
 
 New tests stub `makepkg`, `runuser`, `chown` and `makechrootpkg`, and build `--only blinux-tools`. A failing makepkg and an empty list each stop the build. The chown comes before the first makepkg. A package already in the repository is skipped, and a missing one is built and added with `repo-add`. Against the old code, the first three fail.
 
-### `b5c70dc` build-repo.sh: import source signing keys before each build
+### `1febf1f` build-repo.sh: import source signing keys before each build
 
 CI then built for real, and stopped at the first package: auctex, "unknown public key E2FD58BF20485F50". makechrootpkg checks source signatures with `sudo -u <build user> --preserve-env=GNUPGHOME makepkg --verifysource`, so it uses the build user's keyring. Before each build, `import_pgp_keys` now reads `validpgpkeys` from the package's `.SRCINFO`. For each key the build user doesn't already have, it imports the copy the package ships in `keys/pgp/`, or else fetches it from `PGP_KEYSERVER` (`hkps://keyserver.ubuntu.com` by default). gpg runs the same way makechrootpkg runs makepkg.
 
@@ -132,7 +132,7 @@ Of the pinned AUR packages, only auctex lists a key, `70CDE487C45540307F86972BE2
 
 ## CI status at the time of writing
 
-For `b5c70dc`, `lint`, `unit` and `changes` passed, and the `packages` job built real packages for the first time. It created the chroot, fetched auctex's signing key and built auctex, clhep and fastjet, in about 11 minutes. Then it stopped at **fastjet-contrib**: "One or more files did not pass the validity check".
+For `1febf1f`, `lint`, `unit` and `changes` passed, and the `packages` job built real packages for the first time. It created the chroot, fetched auctex's signing key and built auctex, clhep and fastjet, in about 11 minutes. Then it stopped at **fastjet-contrib**: "One or more files did not pass the validity check".
 
 That one isn't a bug in this repository. HepForge, which hosts the source, now answers every download with an anti-bot page, "Making sure you're not a bot!" (7 KB of HTML), instead of the tarball. It does this over both http and https, from CI and from this machine. Two pinned AUR packages download from HepForge:
 
@@ -143,13 +143,35 @@ That one isn't a bug in this repository. HepForge, which hosts the source, now a
 
 Gentoo's distfiles mirror doesn't have either file. How to get these sources is a decision for you; the options are in [What's next](#whats-next). Until then, every CI run stops at fastjet-contrib, and so will `make packages` on your machine. The packages after it in `aur.lock` (geant4, hepmc, lhapdf and the rest) and the `packages-tests` step haven't run in CI yet.
 
+## Removing docs/make.log from history
+
+At your request, `docs/make.log` was removed from git history, and `main` was force-pushed. Only commits from the one that added it onward were rewritten, with `git filter-branch --index-filter 'git rm --cached --ignore-unmatch docs/make.log'`. The file tree at the tip of `main` didn't change. A message filter also dropped the reference to the old hash from `0525d2a`'s message.
+
+All 12 rewritten commits got new hashes. This file, next-steps.md and make-failures.md quote the new ones. The old hashes are:
+
+| Old | New | Commit |
+| --- | --- | --- |
+| `4b2958e` | `a966dae` | Docs: the CI root fix in the fixes log and next steps |
+| `d52a826` | `0525d2a` | Stop tracking docs/make.log, and ignore local make logs |
+| `952499a` | `d0edaff` | CI: give the Arch container a machine ID for systemd-nspawn |
+| `613db39` | `217d6f7` | CI: run systemd-nspawn with --keep-unit in the Arch container |
+| `1d75aaa` | `6ff4e10` | build-repo.sh: point [blinux] at the repository on the host |
+| `e9e916a` | `4c9d80a` | resolve-matrix.sh: a pacman config of its own |
+| `06acbb4` | `0f9bce5` | build-repo.sh: never take a failed package list for "up to date" |
+| `b5c70dc` | `1febf1f` | build-repo.sh: import source signing keys before each build |
+| `042462e` | `f7bbe43` | Docs: the fixes CI turned up, in the fixes log and next steps |
+| `e2013b0` | `ca54015` | Docs: CI now builds packages, and stops at HepForge's bot check |
+| `3382541` | `3309bf1` | make packages-tests: run resolve-matrix.sh as root too |
+| `f344c54` | `4afbd6e` | Next steps, rewritten for where things stand, with every result logged |
+
+Before the rewrite, the old history was saved to a git bundle in the session's scratchpad. GitHub can keep unreferenced commits reachable by hash for a while. Purging them from GitHub completely needs a request to GitHub Support. The file held build output with local paths and no secrets, so that isn't necessary.
+
 ## What's next
 
 1. **Decide how to get the HepForge sources.** makepkg uses a file already in `SRCDEST` and skips the download, provided the checksum matches. So any of these works without changing the AUR PKGBUILDs:
    - Download both tarballs once in a browser, check them against the PKGBUILDs' checksums, and upload them as assets of a `sources` release in this repository. `build-repo.sh` would then fetch from there into `SRCDEST` before building. This is the most reliable option, and the same pattern `repo-release.sh` already uses.
    - Find another mirror that serves identical files, such as a distro mirror or upstream's own GitHub. That's a URL list in `build-repo.sh` to try before the original.
    - Leave the HEP stack out of CI until HepForge relaxes its check. That's the quickest option, but `blinux-hep` would go untested.
-2. Check CI with `gh run list` and `gh run view --log-failed`. The run for `042462e` will stop at fastjet-contrib too.
+2. Check CI with `gh run list` and `gh run view --log-failed`. The run for `f7bbe43` will stop at fastjet-contrib too.
 3. Step 4 of [next-steps.md](next-steps.md#4-build-the-packages-and-the-iso-locally), on your machine with sudo. The quick check first: remove the half-made chroot, then build only `blinux-tools` and `blinux-config` with `--force`. `[blinux]` in the chroot should now read `Server = file://` followed by the absolute path of `repo/x86_64`.
 4. To check locally whether a test passes as root, the way CI runs it: `unshare --map-root-user --map-auto bats -r tests/unit`.
-5. Decide whether to remove `docs/make.log` from history (`4b2958e`). It's a build log with local paths, no secrets.

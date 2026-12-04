@@ -1,6 +1,6 @@
 # Next steps
 
-Rewritten on 2026-12-04, at commit `3382541`. This replaces the first version of this file. The history of how things got here is in [make-failures.md](make-failures.md) and [make-fixes-log.md](make-fixes-log.md).
+Rewritten on 2026-12-04, at commit `3309bf1`. This replaces the first version of this file. The history of how things got here is in [make-failures.md](make-failures.md) and [make-fixes-log.md](make-fixes-log.md).
 
 Every command is also in [next-steps.sh](next-steps.sh), one per line, in the same order, so you can copy them one at a time. Don't run that file as a whole: some steps need you to look at a result before going on. Run everything from the top of the repository.
 
@@ -15,10 +15,9 @@ Every command is also in [next-steps.sh](next-steps.sh), one per line, in the sa
 | `make packages` on this machine | Never run to the end. The failed first run left a root-owned `build/chroot` behind. |
 | ISO, QEMU tests, signing, release | Not started. |
 
-## Decisions waiting on you
+## A decision waiting on you
 
-1. **Where CI gets the HepForge sources.** Two pinned AUR packages download from HepForge, which now blocks scripts: fastjet-contrib (`fjcontrib-1.052.tar.gz`) and lhapdf (`LHAPDF-6.5.5.tar.gz`). lhapdf's URL in the AUR package is also dead: it redirects to a 404. On your machine, step 3 gets around this by hand. For CI, I recommend publishing the two tarballs as assets of a `sources` release in this repository, once you've downloaded and checked them in step 3. `build-repo.sh` would then fetch them into `SRCDEST` before building, the way `repo-release.sh` already fetches packages. Uploading is a public action, so it's yours to do. Tell Claude when it's done, and the fetch can be written. The alternatives are a mirror that serves identical files (none found yet), or leaving the HEP stack out of CI.
-2. **`docs/make.log` in git history.** It was pushed by mistake in commit `4b2958e` and is no longer tracked. It holds local paths and no secrets. Removing it from history needs a force push to `main`. Leaving it there is harmless.
+**Where CI gets the HepForge sources.** Two pinned AUR packages download from HepForge, which now blocks scripts: fastjet-contrib (`fjcontrib-1.052.tar.gz`) and lhapdf (`LHAPDF-6.5.5.tar.gz`). lhapdf's URL in the AUR package is also dead: it redirects to a 404. On your machine, step 3 gets around this by hand. For CI, I recommend publishing the two tarballs as assets of a `sources` release in this repository, once you've downloaded and checked them in step 3. `build-repo.sh` would then fetch them into `SRCDEST` before building, the way `repo-release.sh` already fetches packages. Uploading is a public action, so it's yours to do. Tell Claude when it's done, and the fetch can be written. The alternatives are a mirror that serves identical files (none found yet), or leaving the HEP stack out of CI.
 
 ## How the logging works
 
@@ -45,7 +44,7 @@ logged 01-ci-runs.log gh run list --limit 10
 logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --status failure --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
 ```
 
-**Check:** `01-git.log` says `## main...origin/main` with nothing after it. `01-ci-runs.log` shows the newest `ci` run. Its `packages` job is expected to fail at fastjet-contrib until decision 1 is settled.
+**Check:** `01-git.log` says `## main...origin/main` with nothing after it. `01-ci-runs.log` shows the newest `ci` run. Its `packages` job is expected to fail at fastjet-contrib until the decision above is settled.
 
 ## 2. Run the fast checks
 
@@ -74,7 +73,7 @@ mv ~/Downloads/fjcontrib-1.052.tar.gz ~/Downloads/LHAPDF-6.5.5.tar.gz build/sour
 logged 03-sources.log bash -c 'cd build/sources || exit 1; file *; echo "9427a0b20151db828306547c8bfb1653  fjcontrib-1.052.tar.gz" | md5sum -c; m=$?; echo "14677cfb0e40e61006eb2cd69373a14d8c4049a6c19d2a504b736c733be35c25a11362e5aa0d0fe233d7c477fe5f9ef60084ca71330566b2728908017ccf90e7  LHAPDF-6.5.5.tar.gz" | b2sum -c && exit $m'
 ```
 
-**Check:** `03-sources.log` describes both files as `gzip compressed data`, not HTML, shows `OK` twice, and ends with `# exit status: 0`. Keep these two files: they're also what you'd upload for decision 1.
+**Check:** `03-sources.log` describes both files as `gzip compressed data`, not HTML, shows `OK` twice, and ends with `# exit status: 0`. Keep these two files: they're also what you'd upload for the decision above.
 
 ## 4. Build the packages
 
@@ -230,7 +229,7 @@ logged 10-aster-setup.log blinux-aster-setup
 
 ## 11. Protect main
 
-Do this only once CI's `packages`, `iso` and `integration-smoke` jobs have passed at least once, which needs decision 1 first. A required check that always fails blocks every merge. The command requires the five CI jobs to pass before anything merges into `main`; their names come from `ci.yml`. After this, change `main` through pull requests.
+Do this only once CI's `packages`, `iso` and `integration-smoke` jobs have passed at least once, which needs the decision above first. A required check that always fails blocks every merge. The command requires the five CI jobs to pass before anything merges into `main`; their names come from `ci.yml`. After this, change `main` through pull requests.
 
 ```sh
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<< '{"required_status_checks":{"strict":true,"contexts":["lint","unit","packages","iso","integration-smoke"]},"enforce_admins":false,"required_pull_request_reviews":null,"restrictions":null}'
