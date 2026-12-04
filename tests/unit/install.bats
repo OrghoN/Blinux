@@ -149,3 +149,14 @@ load helpers
     [ "$(jq -r .username "$cfg")" = tester ]
     [ "$(jq -r .graphics "$cfg")" = open ]
 }
+
+@test "a Broadcom card gets broadcom-wl-dkms, which Arch still ships" {
+    # Arch dropped the prebuilt broadcom-wl; asking for it failed the install.
+    jq '.broadcom_wl = true' "$FIXTURES/install/minimal.json" >"$BATS_TEST_TMPDIR/broadcom.json"
+    install_dry_run "$BATS_TEST_TMPDIR/broadcom.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"pacman -Syu --noconfirm --needed broadcom-wl-dkms"* ]]
+    [[ "$output" != *"broadcom-wl "* ]]
+    install_dry_run "$FIXTURES/install/minimal.json"
+    [[ "$output" != *"broadcom"* ]]
+}

@@ -285,7 +285,9 @@ install_network_extras() {
     graphics="$(cfg .graphics open)"
     mapfile -t stacks < <(jq -r '.stacks // [] | .[]' <<<"$CONFIG")
     mapfile -t pkgs < <(network_packages "$graphics" "${stacks[@]}")
-    [[ "$(cfg .broadcom_wl false)" == true ]] && pkgs+=(broadcom-wl)
+    # broadcom-wl-dkms builds the wl module for each kernel, against
+    # linux-headers from the base stack. Arch dropped the prebuilt broadcom-wl.
+    [[ "$(cfg .broadcom_wl false)" == true ]] && pkgs+=(broadcom-wl-dkms)
     step "installing drivers and optional stacks."
     if ((${#pkgs[@]} == 0)); then
         say "Nothing extra was chosen."

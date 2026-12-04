@@ -40,11 +40,10 @@ for f in packages/base.txt packages/iso.txt packages/drivers-open.txt profile/pa
             nvidia* | cuda* | cudnn | python-pytorch-cuda)
                 err "$f: $pkg is proprietary; it may only be installed as an install-time choice"
                 ;;
-            broadcom-wl)
-                # The stock Arch ISO (releng) ships broadcom-wl so Broadcom Wi-Fi
-                # works on the live medium; it stays out of the installed base.
-                [[ "$f" == profile/packages.x86_64 ]] ||
-                    err "$f: broadcom-wl is non-free; only the installer may add it"
+            broadcom-wl*)
+                # Non-free: only the installer adds it (broadcom-wl-dkms), when
+                # it finds the card and the user agrees.
+                err "$f: $pkg is non-free; only the installer may add it"
                 ;;
         esac
     done < <(names "$f")
@@ -79,7 +78,9 @@ if [[ "${OFFLINE:-0}" != 1 ]]; then
         grep -q "pkgname = $p\$" build/aur/*/.SRCINFO 2>/dev/null && return 0
         return 1
     }
-    for f in "${LISTS[@]}"; do
+    # The ISO's own lists too: Arch dropped broadcom-wl, still listed in
+    # profile/packages.x86_64, and only mkarchiso found out.
+    for f in "${LISTS[@]}" profile/packages.x86_64 profile/bootstrap_packages; do
         while read -r pkg; do
             [[ "$pkg" == @* ]] && pkg="${pkg#@}"
             known "$pkg" || err "$f: $pkg is not in the official repos, packages/aur.lock or pkgbuilds/ (run make lock?)"
