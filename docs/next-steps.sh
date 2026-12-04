@@ -1,48 +1,49 @@
 #!/usr/bin/env bash
-# Blinux next steps, one command per line, in order. Explained in docs/next-steps.md.
+# Blinux next steps: the commands from docs/next-steps.md, in the same order.
 # Copy one line at a time into a terminal at the top of the repository.
-# Don't run this file as a whole: some steps need you to check the result first.
+# Don't run this file as a whole. After each step, check its "Pass if" in the
+# doc; if it failed, stop and ask Claude to read the log named on that line.
 # Every "logged NAME cmd" writes cmd's full output, errors included, to logs/NAME.
 exit 0
 
-# ---- Once in every new terminal: load the logged helper
+# ---- Once in every new terminal
 source scripts/logged.sh
 
 # ---- 1. Push, and follow CI
 logged 01-push.log git push
 logged 01-git.log git status -sb
-# wait about 15 seconds after the push, so the new CI run exists
+# wait about 15 seconds, so the new CI run exists
 logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 01-ci-runs.log gh run list --limit 10
-# only once the newest ci run shows "completed failure":
+# only if the newest ci run failed:
 logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
 # only if it failed on a download that couldn't connect:
 logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --failed
 
-# ---- 2. Run the fast checks
+# ---- 2. Fast checks
 logged 02-lint.log make lint STRICT=1
 logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 
-# ---- 3. Rebuild Blinux's own packages, and test them
+# ---- 3. Rebuild the packages and test them
 logged 03-repo.log sudo scripts/build-repo.sh
 logged 03-repo-files.log ls repo/x86_64
 logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
 logged 03-packages-tests.log make packages-tests
 
-# ---- 4. Build the ISO
+# ---- 4. Build the ISO (note its size in MiB for step 10)
 logged 04-disk.log df -h . /var/cache/pacman/pkg
 logged 04-iso.log make iso
 logged 04-iso-size.log ls -l --block-size=M out/
 
-# ---- 5. Run the QEMU tests
+# ---- 5. QEMU tests (the first one must pass before the other two)
 logged 05-test-iso-minimal.log make test-iso CASES=minimal FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"
 logged 05-artifacts.log ls -lR tests/integration/artifacts/
 logged 05-test-iso.log make test-iso PYTEST=".venv/bin/python -m pytest"
 logged 05-test-a11y.log make test-a11y PYTEST=".venv/bin/python -m pytest"
 
-# ---- 6. Create the signing key and the GitHub environments (secrets are not logged)
-BLINUX_EMAIL="you@example.org"  # change this to your email first
+# ---- 6a. Signing key (secrets are not logged; change the email first)
+BLINUX_EMAIL="you@example.org"
 gpg --quick-generate-key "Blinux package signing <$BLINUX_EMAIL>" ed25519 sign 3y
 FPR=$(gpg --with-colons --list-keys "Blinux package signing" | awk -F: '/^fpr/{print $10; exit}')
 gpg --quick-add-key "$FPR" ed25519 sign 1y
@@ -50,7 +51,12 @@ SUB=$(gpg --with-colons --list-keys "$FPR" | awk -F: '/^fpr/{n++} /^fpr/ && n==2
 gpg --armor --export "$FPR" > keys/blinux.asc
 echo "$FPR:4:" > keys/blinux-trusted
 logged 06-key.log gpg --list-keys "$FPR"
-gpg --armor --export-secret-keys "$FPR" > ~/blinux-signing-key-PRIVATE.asc  # move this to offline storage, then delete it here
+
+# ---- 6b. Back up the private key: copy the file to offline storage, then delete it here
+gpg --armor --export-secret-keys "$FPR" > ~/blinux-signing-key-PRIVATE.asc
+rm ~/blinux-signing-key-PRIVATE.asc
+
+# ---- 6c. GitHub environments and secrets (each PASSPHRASE line asks you to type it)
 REPO=OrghoN/Blinux
 gh api -X PUT "repos/$REPO/environments/release" --input - <<< "{\"reviewers\":[{\"type\":\"User\",\"id\":$(gh api user --jq .id)}]}"
 gh api -X PUT "repos/$REPO/environments/testing"
@@ -61,7 +67,7 @@ gh secret set BLINUX_TESTING_GPG_PASSPHRASE --env testing
 logged 06-secrets-release.log gh secret list --env release
 logged 06-secrets-testing.log gh secret list --env testing
 
-# ---- 7. Require signatures in installed systems
+# ---- 7. Require signatures
 sed -i '/^# TODO(v0.1.0)/,/^SigLevel = Optional TrustAll$/{/^#/d;s/Optional TrustAll/Required/}' tools/lib/install.sh
 logged 07-diff.log git diff
 logged 07-unit.log make unit
@@ -70,27 +76,32 @@ git commit -m "Signing key, and require signatures from [blinux]"
 logged 07-push.log git push
 logged 07-ci-runs.log gh run list --limit 5
 
-# ---- 8. Check the real hardware (on that machine, with scripts/logged.sh copied there)
+# ---- 8a. Write the ISO to a USB stick (replace sdX: everything on it is erased)
+logged 08-lsblk.log lsblk -o NAME,SIZE,MODEL,TRAN
+sudo dd if="$(ls -t out/blinux-*.iso | head -n 1)" of=/dev/sdX bs=4M status=progress oflag=sync
+
+# ---- 8c. On the Blinux machine, after listening for the 8b checklist
 source scripts/logged.sh
 logged 08-console-speech-enable.log sudo blinux-console-speech enable
 logged 08-console-speech-status.log blinux-console-speech status
 logged 08-pactl.log pactl info
 logged 08-services.log systemctl --user status pulseaudio speech-dispatcher --no-pager
 
-# ---- 9. Build DECtalk for AsTeR, once
+# ---- 9. DECtalk for AsTeR (on your installed Blinux system)
 logged 09-install-aster.log sudo pacman -S blinux-aster
 logged 09-aster-setup.log blinux-aster-setup
 
-# ---- 10. Protect main (only after CI's packages, iso and integration-smoke have each passed once)
+# ---- 10. Decide where the ISO is published: no commands, see the doc
+
+# ---- 11. Protect main (only once packages, iso and integration-smoke have passed in CI)
 REPO=OrghoN/Blinux
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<< '{"required_status_checks":{"strict":true,"contexts":["lint","unit","packages","iso","integration-smoke"]},"enforce_admins":false,"required_pull_request_reviews":null,"restrictions":null}'
-logged 10-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
+logged 11-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
 
-# ---- 11. Optional: a bootstrap script in your dotfiles
-
-# ---- 12. Tag v0.1.0
+# ---- 12. Tag and release v0.1.0 (approve the release environment on GitHub when asked)
 git tag -a v0.1.0 -m "Blinux 0.1.0"
 logged 12-push-tag.log git push origin v0.1.0
 logged 12-release-run.log gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 12-releases.log gh release list
-gh release edit v0.1.0 --draft=false  # publishes: only after the checklist passes
+# publishes the release: only after the release checklist passes
+gh release edit v0.1.0 --draft=false

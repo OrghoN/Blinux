@@ -1,69 +1,93 @@
 # Next steps
 
-Rewritten from scratch on 2026-12-04, after the first `make iso` run. That run, and a closer look at the repository, turned up four problems, now fixed in commits that aren't pushed yet. [iso-fixes-log.md](iso-fixes-log.md) says what was wrong and what changed. [repo-state.md](repo-state.md) describes where everything stands, and the one decision waiting on you.
+A runbook: do the steps in order, top to bottom. Each one says what to run, how to tell it worked, and what to do if it didn't. The same commands, without the explanations, are in [next-steps.sh](next-steps.sh), to copy one line at a time. Don't run that file as a whole.
 
-Every command is also in [next-steps.sh](next-steps.sh), one per line, in the same order, so you can copy them one at a time. Don't run that file as a whole: some steps need you to look at a result before going on. Run everything from the top of the repository.
+Why things are the way they are is in [repo-state.md](repo-state.md), and what changed most recently is in [iso-fixes-log.md](iso-fixes-log.md). You don't need either to follow this.
 
-## In short
+Rewritten 2026-12-04, at commit `c83216b`, after step 3's first try failed on emacspeak. That was a bug in the package numbering, now fixed: see [iso-fixes-log.md](iso-fixes-log.md#follow-up-emacspeak-became-6002).
 
-1. Push. CI should get through `packages` for the first time, then run the `iso` and `integration-smoke` jobs, which have never run.
-2. Run the fast checks.
-3. Rebuild Blinux's own packages, which now get real version numbers, then rerun the package tests.
-4. Build the ISO, and note its size.
-5. Run the QEMU tests against it.
-6. Then the signing key, signatures, real hardware, DECtalk, branch protection and the release, as before.
+## Before you start
 
-## How the logging works
+**Where:** a terminal at the top of the repository, on your Arch machine.
 
-Every command whose result needs checking runs through a small helper, `logged`, from [scripts/logged.sh](../scripts/logged.sh). It shows the output as usual, and also writes all of it, errors included, to a file in `logs/`. Each log starts with the time, the commit and the command, and ends with a line `# exit status: N`, where 0 means success. Running a step again overwrites its log. `logs/` is in `.gitignore`.
-
-If a log has no `# exit status` line at the end, the command was stopped before it finished, for example with Ctrl+C.
-
-So when a step fails, or you're not sure it worked, nothing needs running again: tell Claude "read `logs/04-iso.log`", or open the file yourself. Logs are named after their step, so `ls logs/` shows how far you got. Logs from before this rewrite are still there, until a step overwrites them. The commit in a log's first line tells you which run it is from.
-
-Load the helper once in every new terminal, from the top of the repository. It works in zsh and bash.
+**Once in every new terminal**, load the `logged` helper:
 
 ```sh
 source scripts/logged.sh
 ```
 
-Commands that ask for a passphrase, or print secrets, are deliberately not logged.
+`logged NAME command` runs the command as usual and also saves everything it prints, errors included, to `logs/NAME`. The log's first line has the time and the commit. Its last line is `# exit status: N`, where 0 means success. No last line means the command was interrupted. Rerunning a step overwrites its log.
+
+**When a step fails:** stop there, and tell Claude "step N failed, read `logs/<the log>`". Don't run later steps first, because most depend on the ones before.
+
+**Long steps:** steps 1, 3 and 4 can take a long time. If you might close the terminal, work inside `tmux` (`sudo pacman -S tmux`, then `tmux`, then `source scripts/logged.sh` again).
+
+**Commands that handle secrets** (step 6) are deliberately not logged.
+
+## Progress
+
+Tick these off as you go.
+
+- [ ] 1. Push, and follow CI
+- [ ] 2. Fast checks
+- [ ] 3. Rebuild the packages and test them
+- [ ] 4. Build the ISO
+- [ ] 5. QEMU tests
+- [ ] 6. Signing key and GitHub environments
+- [ ] 7. Require signatures
+- [ ] 8. Real hardware
+- [ ] 9. DECtalk for AsTeR
+- [ ] 10. Decide where the ISO is published
+- [ ] 11. Protect `main`
+- [ ] 12. Tag and release v0.1.0
+
+---
 
 ## 1. Push, and follow CI
 
-There are five unpushed commits: the smoke test fix, the three fixes from this round and the docs. Push them, then log the state of the repository.
+**Goal:** get the local commits onto GitHub, and see CI build and test them.
+
+You already pushed up to `8cb1da6`. Its `ci` run fails in `packages` on emacspeak, the same bug as your local build. That's expected: ignore it. The commits pushed now fix it.
 
 ```sh
 logged 01-push.log git push
 logged 01-git.log git status -sb
 ```
 
-**Check:** `01-push.log` ends with `# exit status: 0`. `01-git.log` says `## main...origin/main` with nothing after it.
+**Pass if:**
 
-Then follow the new `ci` run. Wait about 15 seconds after the push first, so the run exists; otherwise the lookup finds the previous run. Each command looks up the newest `ci` run, and the log records which run it was. The `packages` job builds every package from scratch and can take an hour or more. You don't have to watch it: steps 2 to 4 can run at the same time. If you stop watching with Ctrl+C, the run carries on.
+- `01-push.log` ends with `# exit status: 0`.
+- `01-git.log` shows `## main...origin/main` and nothing after it.
+
+Wait about 15 seconds so the new CI run exists, then watch it. The run can take over an hour. You can go on to steps 2 to 4 meanwhile, in another terminal. Ctrl+C stops the watching, not the run.
 
 ```sh
 logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 01-ci-runs.log gh run list --limit 10
 ```
 
-When the newest `ci` run in `01-ci-runs.log` shows `completed failure`, log its failed steps:
+**Pass if:**
+
+- In `01-ci-runs.log`, the newest `ci` run, for the newest commit, says `completed success`.
+- The `testing-repo` run failing is expected until step 6. Ignore it.
+
+**If `ci` failed:** save the error, then tell Claude to read it:
 
 ```sh
 logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
 ```
 
-**Check:** the newest `ci` run says `success`. This would be the first time `packages` passes, and the first time `iso` and `integration-smoke` run at all, so a failure in those two is new ground: `01-ci-failed.log` holds the error, usually just above `##[error]Process completed`. `testing-repo` keeps failing with `SIGNING_KEY is empty` until step 6. That's expected.
-
-If the error is a download that couldn't connect, such as `curl: (28) Failed to connect` followed by `Could not download sources`, that's the network between GitHub and the source's server, not the code. Rerun just the failed jobs:
+The one failure you can handle yourself is a download that couldn't connect: `curl: (28) Failed to connect`, then `Could not download sources`. That's a network problem between GitHub and that server. Rerun the failed jobs:
 
 ```sh
 logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --failed
 ```
 
-## 2. Run the fast checks
+---
 
-`STRICT=1` makes lint fail when a tool is missing, the way CI does. The third command runs the unit tests as root in a user namespace, which is how CI runs them, without needing sudo.
+## 2. Fast checks
+
+**Goal:** confirm lint and the unit tests pass on your machine, as your user and as root.
 
 ```sh
 logged 02-lint.log make lint STRICT=1
@@ -71,35 +95,56 @@ logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 ```
 
-**Check:** each log ends with `# exit status: 0`. The two unit logs end their test list with `ok 111`. If lint fails on formatting after you change something, `make fmt` fixes what it can by itself.
+**Pass if:**
 
-## 3. Rebuild Blinux's own packages, and test them
+- All three end with `# exit status: 0`.
+- Both unit logs end their list with `ok 112`.
 
-Blinux's own packages now take their version from the git history of their sources, so the copies in `repo/x86_64` are out of date and will be rebuilt: `blinux-tools` 0.1.0.13, `blinux-config` 0.1.0.1, and `blinux-base` and the other meta-packages 0.1.0.3. The AUR packages haven't changed, so they're skipped. This takes a few minutes.
+**If lint fails on formatting** after you've edited something, run `make fmt`, then rerun lint.
+
+---
+
+## 3. Rebuild the packages and test them
+
+**Goal:** rebuild Blinux's own packages under their new version numbers, then run the package tests that failed last time.
+
+The AUR packages are already built and get skipped, so this takes a few minutes. It asks for your sudo password.
 
 ```sh
 logged 03-repo.log sudo scripts/build-repo.sh
 logged 03-repo-files.log ls repo/x86_64
 ```
 
-**Check:** `03-repo.log` shows `Building blinux-tools`, `Building blinux-config` and `Building blinux-meta`, `is up to date` for every AUR package, and ends with `Repository ready` and `# exit status: 0`. `03-repo-files.log` lists `blinux-tools-0.1.0.13-1-any.pkg.tar.zst`, and no `blinux-tools-0.1.0-1` any more. `blinux-keyring` is skipped until step 6.
+**Pass if:**
 
-If you commit something under `tools/` or `config/` later, the next build gives it a new number by itself. If you build with uncommitted changes, the version gets the time added, such as `0.1.0.13.1764860000`, so each build of work in progress is new too.
+- `03-repo.log` shows `Building blinux-tools`, `Building blinux-config` and `Building blinux-meta`.
+- `emacspeak is up to date` and `aster-math is up to date`. If it says `Building emacspeak` with `60.0.` and another number, the fix isn't in: check that `git log --oneline -1` shows `c83216b` or later.
+- auctex, fastjet, hepmc, tclx and yay show `is up to date`. `oh-my-zsh-git` and `zsh-theme-powerlevel10k-git` are rebuilt on every run. That's a known issue, harmless, and costs about a minute.
+- `03-repo.log` ends with `Repository ready` and `# exit status: 0`. `Skipping blinux-keyring` is expected until step 6.
+- `03-repo-files.log` lists `blinux-tools-0.1.0.13-1-any.pkg.tar.zst`, and no `blinux-tools-0.1.0-1-...` any more.
 
-Then the package tests. First the smoke test that failed last time, then all of them. The resolution matrix checks that every combination of graphics driver and optional stacks installs without conflicts: 48 combinations. The smoke tests install each package into a fresh root and run a quick check in it.
+Then the package tests. The first command reruns only the test that failed last time, which takes a minute or two. The second runs them all.
 
 ```sh
 logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
 logged 03-packages-tests.log make packages-tests
 ```
 
-**Check:** `03-smoke-tools.log` ends with `smoke tests passed: blinux-tools` and `# exit status: 0`. `03-packages-tests.log` shows `resolution matrix: 48/48 combinations resolve`, `ok:` for yay, blinux-tools, blinux-config, emacspeak and aster-math, then `smoke tests passed`. A FAIL line now gives the exit status, and the lines below it end with the command that failed.
+**Pass if:**
+
+- `03-smoke-tools.log` ends with `smoke tests passed: blinux-tools` and `# exit status: 0`.
+- `03-packages-tests.log` shows `resolution matrix: 48/48 combinations resolve`.
+- It shows `ok:` for yay, blinux-tools, blinux-config, emacspeak and aster-math, then `smoke tests passed`.
+
+**If a smoke test fails:** its `FAIL:` line gives the exit status, and the lines under it end with the command that failed. Tell Claude to read the log.
+
+---
 
 ## 4. Build the ISO
 
-`scripts/build-iso.sh` copies `profile/` to `build/iso-profile`, downloads `blinux-base` and everything it needs into the ISO's offline cache, then runs `mkarchiso`, which works in `build/iso-work`. The last run got through the offline cache and stopped when mkarchiso couldn't find `broadcom-wl`. The package list now matches the current Arch ISO, and every package on it resolves.
+**Goal:** build `out/blinux-<date>-x86_64.iso`, and find out how big it is.
 
-The work directory and the ISO together need roughly 15 GiB free, so log the free space first.
+It needs about 15 GiB free, so the first command logs the free space. If `df` shows less than that on the repository's disk, free some space first.
 
 ```sh
 logged 04-disk.log df -h . /var/cache/pacman/pkg
@@ -107,33 +152,60 @@ logged 04-iso.log make iso
 logged 04-iso-size.log ls -l --block-size=M out/
 ```
 
-**Check:** `04-iso.log` shows `Offline cache:` with a size, then `Running mkarchiso`, and near the end `Built .../out/blinux-....iso (N MiB)` and `# exit status: 0`. If it failed, the cause is just above the end, often in mkarchiso's `ERROR` lines or a pacman `error:`.
+**Pass if:**
 
-Expect `warning: ISO is over 2 GiB, which is GitHub's release asset limit`. The estimate is about 3 GiB. It doesn't stop the build or the tests, only the release in step 12. Note the size from `04-iso-size.log`: [repo-state.md](repo-state.md#decisions-waiting-on-you) has the options.
+- `04-iso.log` shows `Offline cache:` with a size, then `Running mkarchiso`.
+- Near its end, it shows `Built .../out/blinux-....iso (N MiB)`, then `# exit status: 0`.
+- `04-iso-size.log` lists the ISO, with `sha256sums` and `b2sums` next to it.
 
-## 5. Run the QEMU tests
+**Expected warning:** `warning: ISO is over 2 GiB, which is GitHub's release asset limit`. It doesn't stop anything until the release. Note the size in MiB for step 10.
 
-These now stop with `no ISO to test` if step 4 didn't produce one, instead of skipping every test and reporting success.
+**If it failed:** the cause is just above the end of `04-iso.log`, usually an `ERROR` line from mkarchiso or an `error:` line from pacman. Tell Claude to read it.
 
-Start with one case on UEFI, the one CI runs. Each failure also leaves a serial log, recorded audio and screenshots in `tests/integration/artifacts/`, and the second command lists them into a log. Once that case passes, run every case, then the accessibility tests. This is their first run against a real ISO, so expect to adjust the serial console and audio timing.
+---
+
+## 5. QEMU tests
+
+**Goal:** boot the ISO in virtual machines, check that it speaks, and install it.
+
+These need the ISO from step 4. Without one, they now stop with `no ISO to test`. Start with the single case CI runs. Only once that passes, run all the cases, then the accessibility tests. The first run against a real ISO may well fail on serial-console or audio timing. That's what this step is for.
 
 ```sh
 logged 05-test-iso-minimal.log make test-iso CASES=minimal FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"
 logged 05-artifacts.log ls -lR tests/integration/artifacts/
+```
+
+**Pass if:** `05-test-iso-minimal.log` ends with a summary of `N passed` and no `failed`, then `# exit status: 0`. A few `skipped` is fine, but not every boot or install test.
+
+Then:
+
+```sh
 logged 05-test-iso.log make test-iso PYTEST=".venv/bin/python -m pytest"
 logged 05-test-a11y.log make test-a11y PYTEST=".venv/bin/python -m pytest"
 ```
 
-**Check:** each pytest log ends with a summary such as `N passed` and `# exit status: 0`. Look out for `skipped` in the summary: only the harness's own self-tests should pass without a VM. For a failure, the artifacts listed in `05-artifacts.log` are the place to look next.
+**Pass if:** each ends with `N passed`, no `failed`, and `# exit status: 0`.
 
-## 6. Create the signing key and the GitHub environments
+**If a test fails:** `tests/integration/artifacts/` holds that run's serial log, recorded audio and screenshots, and `05-artifacts.log` lists them. Tell Claude which test failed and to read both logs.
 
-This follows [keys/README.md](../keys/README.md). The key and the secrets are made here, so these commands aren't logged, except the ones that only list public information.
+---
 
-Set your email first. GnuPG asks for a passphrase. Remember it, because GitHub needs it too, and the testing subkey shares it. The fingerprints are read into variables, so you don't type them. The `'!'` at the end of the subkey export is in single quotes on purpose: in zsh and bash, an unquoted `!` is history expansion.
+## 6. Signing key and GitHub environments
+
+**Goal:**
+
+- Create the key that signs Blinux packages and releases.
+- Back the key up.
+- Give GitHub what it needs to sign in CI.
+
+Background is in [keys/README.md](../keys/README.md).
+
+**You'll need:** your email address, and a passphrase you choose and will remember. The testing subkey uses the same passphrase.
+
+**6a. Make the key.** Change the email on the first line before running it. GnuPG asks for the passphrase twice.
 
 ```sh
-BLINUX_EMAIL="you@example.org"  # change this to your email first
+BLINUX_EMAIL="you@example.org"
 gpg --quick-generate-key "Blinux package signing <$BLINUX_EMAIL>" ed25519 sign 3y
 FPR=$(gpg --with-colons --list-keys "Blinux package signing" | awk -F: '/^fpr/{print $10; exit}')
 gpg --quick-add-key "$FPR" ed25519 sign 1y
@@ -143,15 +215,23 @@ echo "$FPR:4:" > keys/blinux-trusted
 logged 06-key.log gpg --list-keys "$FPR"
 ```
 
-**Check:** `06-key.log` shows one key with a `[S]` primary and a `[S]` subkey.
+**Pass if:** `06-key.log` shows one key, with `[S]` on the primary key and `[S]` on one subkey.
 
-Back up the private key somewhere offline, such as a USB stick you keep. Without it, you can never sign a release again. The file is written to your home folder, never into the repository. Move it off this machine, then delete it here.
+`FPR` and `SUB` live only in this terminal. If you open a new one before 6c, set them again with the `FPR=` and `SUB=` lines.
+
+**6b. Back up the private key.** Without this backup, no release can ever be signed again if this machine dies. The file goes in your home folder, never in the repository.
 
 ```sh
-gpg --armor --export-secret-keys "$FPR" > ~/blinux-signing-key-PRIVATE.asc  # move this to offline storage, then delete it here
+gpg --armor --export-secret-keys "$FPR" > ~/blinux-signing-key-PRIVATE.asc
 ```
 
-Now create the two GitHub environments. The `release` environment gets you as a required reviewer, so no release is signed without your approval. Required reviewers need the repository to be public, or a paid GitHub plan. Each `gh secret set` for a passphrase asks you to type it, so it never ends up in your shell history.
+Copy `~/blinux-signing-key-PRIVATE.asc` to offline storage, such as a USB stick you keep somewhere safe. Then delete it from this machine:
+
+```sh
+rm ~/blinux-signing-key-PRIVATE.asc
+```
+
+**6c. Create the GitHub environments and secrets.** The `release` environment makes you a required reviewer, so nothing is signed for release without your approval. Each `gh secret set ... PASSPHRASE` line asks you to type the passphrase, so it never lands in your shell history. The `'!'` must stay in single quotes.
 
 ```sh
 REPO=OrghoN/Blinux
@@ -165,11 +245,20 @@ logged 06-secrets-release.log gh secret list --env release
 logged 06-secrets-testing.log gh secret list --env testing
 ```
 
-**Check:** the release log lists `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`. The testing log lists `BLINUX_TESTING_GPG_KEY` and `BLINUX_TESTING_GPG_PASSPHRASE`. From now on, the `testing-repo` workflow can sign and publish `repo-testing`. Once it has, CI's `packages` job starts from those packages and only rebuilds what changed.
+**Pass if:**
 
-## 7. Require signatures in installed systems
+- `06-secrets-release.log` lists `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`.
+- `06-secrets-testing.log` lists `BLINUX_TESTING_GPG_KEY` and `BLINUX_TESTING_GPG_PASSPHRASE`.
 
-Now that the key exists, the installer should write `SigLevel = Required` for `[blinux]` instead of `Optional TrustAll`. The `sed` makes exactly that change in `tools/lib/install.sh` and deletes the `TODO(v0.1.0)` comment above it. The other `Optional TrustAll` lines, for the ISO's offline cache and for local test repositories, stay as they are.
+**If the first `gh api` line fails** with a message about reviewers: required reviewers need a public repository, or a paid plan. Run `gh api -X PUT "repos/$REPO/environments/release"` instead. That creates the environment without the approval gate.
+
+---
+
+## 7. Require signatures
+
+**Goal:** make installed systems refuse unsigned `[blinux]` packages, now that the key exists.
+
+The `sed` changes one `SigLevel` line in `tools/lib/install.sh` to `Required`, and deletes the `TODO(v0.1.0)` comment above it.
 
 ```sh
 sed -i '/^# TODO(v0.1.0)/,/^SigLevel = Optional TrustAll$/{/^#/d;s/Optional TrustAll/Required/}' tools/lib/install.sh
@@ -177,7 +266,12 @@ logged 07-diff.log git diff
 logged 07-unit.log make unit
 ```
 
-**Check:** `07-diff.log` shows only the comment removed and one `SigLevel` changed to `Required`. `07-unit.log` ends with `# exit status: 0`. Then commit the key and the change, and push:
+**Pass if:**
+
+- `07-diff.log` shows two comment lines removed, and one line changed from `SigLevel = Optional TrustAll` to `SigLevel = Required`. Nothing else should change.
+- `07-unit.log` ends with `# exit status: 0`.
+
+Then commit the key and this change, and push:
 
 ```sh
 git add keys/blinux.asc keys/blinux-trusted tools/lib/install.sh
@@ -186,15 +280,34 @@ logged 07-push.log git push
 logged 07-ci-runs.log gh run list --limit 5
 ```
 
-## 8. Check the real hardware
+**Pass if:** a few minutes after the push, `testing-repo` shows `completed success` in a fresh `gh run list`. Its packages are now signed, and `blinux-keyring` gets built.
 
-Install the ISO on a real machine, or boot it live, and check these by ear:
+---
 
-- **Console speech with no one logged in.** Run `sudo blinux-console-speech enable`, log out to the console, and check that espeakup still speaks, falling back to ALSA when there's no PulseAudio session.
-- **speech-dispatcher settings.** Check that Orca uses the rate and voice from `clients/00-blinux.conf`. If it ignores them, those settings move into a `post_install` edit of `speechd.conf`.
-- **The hand-off from the login screen.** Orca speaks at GDM, then keeps speaking after you log in, with no gap and no lost sound card.
+## 8. Real hardware
 
-What you hear can't go in a log, but the state of the services can. On that machine, clone this repository, or copy `scripts/logged.sh` into an empty folder. Then run these from that folder and copy its `logs/` back here afterwards. Note what you heard in a file next to the logs, such as `logs/08-notes.txt`.
+**Goal:** check by ear what no automated test can.
+
+**8a. Write the ISO to a USB stick.** First find the stick's device name:
+
+```sh
+logged 08-lsblk.log lsblk -o NAME,SIZE,MODEL,TRAN
+```
+
+Find the stick in `08-lsblk.log` by its size and model, with `usb` under TRAN. Replace `sdX` below with its name, such as `sdb`. Everything on that device is erased: be sure it's the stick.
+
+```sh
+sudo dd if="$(ls -t out/blinux-*.iso | head -n 1)" of=/dev/sdX bs=4M status=progress oflag=sync
+```
+
+**8b. Boot it, and listen for these:**
+
+- [ ] The live system speaks from boot.
+- [ ] Orca speaks at the GDM login screen, then keeps speaking after you log in. There should be no gap, and the sound card shouldn't go missing.
+- [ ] Orca uses the rate and voice from `clients/00-blinux.conf`.
+- [ ] After installing, run `sudo blinux-console-speech enable` and log out to the console. espeakup should keep speaking with nobody logged in.
+
+**8c. Log the services.** Do this on that machine. Clone this repository there, or copy `scripts/logged.sh` into an empty folder, and run from that folder:
 
 ```sh
 source scripts/logged.sh
@@ -204,41 +317,97 @@ logged 08-pactl.log pactl info
 logged 08-services.log systemctl --user status pulseaudio speech-dispatcher --no-pager
 ```
 
-## 9. Build DECtalk for AsTeR, once
+Write what you heard, item by item from the list above, in `logs/08-notes.txt` on that machine. Then copy its `logs/` folder back into this repository's `logs/`.
 
-The recipe follows Raman's notes but has never run. Run it on your own machine. It explains DECtalk's licence and asks before doing anything. Then try AsTeR in Emacs with `M-x load-library RET aster` and `M-x aster`, and write down what happens in `logs/09-notes.txt`.
+**Pass if:** every item in 8b worked, and `08-services.log` shows both services `active (running)`.
+
+---
+
+## 9. DECtalk for AsTeR
+
+**Goal:** build the DECtalk voice once, on your own installed Blinux system, and try AsTeR.
+
+`blinux-aster-setup` explains DECtalk's licence and asks before it does anything. This recipe has never been run, so expect to report problems.
 
 ```sh
 logged 09-install-aster.log sudo pacman -S blinux-aster
 logged 09-aster-setup.log blinux-aster-setup
 ```
 
-## 10. Protect main
+Then open Emacs and run `M-x load-library RET aster RET`, then `M-x aster`. Write what happened in `logs/09-notes.txt`.
 
-Do this only once CI's `packages`, `iso` and `integration-smoke` jobs have each passed at least once. A required check that always fails blocks every merge. The command requires the five CI jobs to pass before anything merges into `main`; their names come from `ci.yml`. After this, change `main` through pull requests.
+**Pass if:** both logs end with `# exit status: 0`, and AsTeR reads math aloud in the DECtalk voice.
+
+---
+
+## 10. Decide where the ISO is published
+
+**Goal:** settle how v0.1.0 is distributed, before tagging.
+
+Compare the size you noted in step 4 with GitHub's limit of 2048 MiB per release file.
+
+- **2048 MiB or less:** nothing to do. Go to step 11.
+- **Over 2048 MiB** (expected, around 3 GiB): pick one of these, and tell Claude which. Claude then changes `release.yml`, and adds the steps here.
+
+| Option | What it costs you |
+| --- | --- |
+| **A. Host the ISO elsewhere** (recommended): object storage or a mirror, with only checksums, signature and a link on the GitHub release | An account with a storage provider, and its upload credentials as a GitHub secret |
+| **B. Release without the offline cache** (about 1 GiB) | Installing then needs a network from the start |
+| **C. Trim the base stack**, for example Firefox and `gnome-backgrounds` to an optional stack | Saves a few hundred MiB: probably not enough by itself |
+| **D. Split the ISO into parts** | Users join the parts before writing the stick |
+
+The details behind each are in [repo-state.md](repo-state.md#decisions-waiting-on-you).
+
+**Done when:** you've made the choice, and if it changes anything, Claude has committed the change and you've pushed it.
+
+---
+
+## 11. Protect `main`
+
+**Goal:** from now on, nothing merges into `main` unless CI passes.
+
+**Only do this** once CI's `packages`, `iso` and `integration-smoke` jobs have each passed at least once. Check in a fresh `gh run list`. A required check that can't pass blocks every merge, yours included. After this, change `main` through pull requests.
 
 ```sh
 REPO=OrghoN/Blinux
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<< '{"required_status_checks":{"strict":true,"contexts":["lint","unit","packages","iso","integration-smoke"]},"enforce_admins":false,"required_pull_request_reviews":null,"restrictions":null}'
-logged 10-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
+logged 11-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
 ```
 
-**Check:** `10-protection.log` lists the five job names.
+**Pass if:** `11-protection.log` lists `lint`, `unit`, `packages`, `iso` and `integration-smoke`.
 
-## 11. Optional: a bootstrap script in your dotfiles
+---
 
-If `OrghoN/.dotfiles` gets an executable `blinux-bootstrap` script at its top, `blinux-dotfiles` runs it instead of its own linking. Nothing to do in this repository.
+## 12. Tag and release v0.1.0
 
-## 12. Tag v0.1.0
+**Goal:** build, sign, test and publish the first release.
 
-Once steps 1 to 9 pass, and the ISO-size decision in [repo-state.md](repo-state.md#decisions-waiting-on-you) is made, tag the release. Until then, `release.yml` stops at `Check the size limit for release assets` whenever the ISO is over 2 GiB. `release.yml` builds and signs everything, waits for your approval in the `release` environment, runs the full test suite on the ISO, and creates a draft release. `gh run watch --exit-status` follows the newest `release.yml` run and fails if the run fails. Give the run about 15 seconds to start after the push, or the lookup finds the previous one. Work through [the release checklist](../tests/manual/release-checklist.md) with the screen off, then publish the draft.
+**Only do this when** steps 1 to 11 are done.
+
+Tagging starts `release.yml`. It builds and signs everything, then waits for your approval in the `release` environment: approve it in the Actions tab on GitHub. Then it runs the full test suite against the ISO and creates a **draft** release. Wait about 15 seconds after pushing the tag before watching.
 
 ```sh
 git tag -a v0.1.0 -m "Blinux 0.1.0"
 logged 12-push-tag.log git push origin v0.1.0
 logged 12-release-run.log gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 12-releases.log gh release list
-gh release edit v0.1.0 --draft=false  # publishes: only after the checklist passes
 ```
 
-The last command publishes the release. Only run it after the checklist passes.
+**Pass if:**
+
+- `12-release-run.log` ends with `# exit status: 0`.
+- `12-releases.log` shows `v0.1.0` as a draft.
+
+Then download the ISO from the draft release, and work through [the release checklist](../tests/manual/release-checklist.md) with the screen off. Only when every item passes, publish:
+
+```sh
+gh release edit v0.1.0 --draft=false
+```
+
+That makes the release public. It's the last step.
+
+---
+
+## Optional, any time: a bootstrap script in your dotfiles
+
+If `OrghoN/.dotfiles` gets an executable `blinux-bootstrap` script at its top level, `blinux-dotfiles` runs it during install, instead of its own linking. Nothing changes in this repository.

@@ -1,20 +1,15 @@
 # State of the repository
 
-As of 2026-12-04, after the commits described in [iso-fixes-log.md](iso-fixes-log.md). What to do next is in [next-steps.md](next-steps.md).
+As of 2026-12-04, at `c83216b`, after the commits described in [iso-fixes-log.md](iso-fixes-log.md), including its follow-up. What to do next is in [next-steps.md](next-steps.md).
 
 ## In one paragraph
 
-Every package builds, locally and in CI. The package tests and the ISO build failed for reasons that are now fixed, but they need root, so they haven't been run since the fixes. Nothing has booted yet: no ISO has been built, so no QEMU test has run against one. All checks that don't need root pass: lint, and 111 unit tests as your user and as root. Five commits are local and unpushed. One decision is yours: the ISO will probably be about 3 GiB, over GitHub's 2 GiB limit for one release file.
+Every package builds, locally and in CI. The package tests and the ISO build failed for reasons that are now fixed, but they need root, so they haven't been run since the fixes. Nothing has booted yet: no ISO has been built, so no QEMU test has run against one. All checks that don't need root pass: lint, and 112 unit tests as your user and as root. Two commits are local and unpushed. One decision is yours: the ISO will probably be about 3 GiB, over GitHub's 2 GiB limit for one release file.
 
 ## Git
 
-- Branch `main`, five commits ahead of `origin/main`. The newest pushed commit is `675810e`.
-- Unpushed:
-  - `faf03fa`: the smoke test fixes.
-  - `946ade0`: broadcom-wl.
-  - `2a65244`: `test-iso` without an ISO.
-  - `c36c088`: package versions.
-  - The docs commit that adds this file.
+- Branch `main`. You pushed up to `8cb1da6`.
+- Unpushed: `c83216b`, which fixes the emacspeak version, and the docs commit after it. Step 1 of the next steps pushes them.
 - The working tree is clean after that. `logs/`, `build/`, `repo/` and `out/` are ignored.
 
 ## What works, what's verified, what isn't
@@ -22,9 +17,9 @@ Every package builds, locally and in CI. The package tests and the ISO build fai
 | Area | State | Verified by |
 | --- | --- | --- |
 | Lint (`make lint STRICT=1`) | Passes | Locally, at the last commit. Covers shellcheck, shfmt, the package lists (now including the ISO's own lists), configs, the generated meta PKGBUILD, markdownlint and lychee. |
-| Unit tests (`make unit`, 111 tests) | Pass | Locally as your user, and as root through `unshare`. CI's `unit` job passed at `675810e`, with 99 tests then. |
+| Unit tests (`make unit`, 112 tests) | Pass | Locally as your user, and as root through `unshare`. CI's `unit` job passed at `8cb1da6`, with 111 tests then. |
 | Package build (`scripts/build-repo.sh`) | Works | `logs/03-repo.log`: everything built locally at `675810e`. CI's `packages` job built everything at `675810e` too. |
-| Blinux's own package versions | **Changed in `c36c088`** | Unit tests only. Your `repo/x86_64` still has the old `0.1.0-1` builds, from `04a7a3e`. The next build replaces them with `blinux-tools` 0.1.0.13, `blinux-config` 0.1.0.1, and the meta-packages 0.1.0.3. |
+| Blinux's own package versions | **Changed in `c36c088`, corrected in `c83216b`** | Unit tests, and staging every local package from this repository. The first local build with `c36c088` stopped at emacspeak, whose version it wrongly changed. Your `repo/x86_64` still has the old `0.1.0-1` builds, from `04a7a3e`. The next build replaces them with `blinux-tools` 0.1.0.13, `blinux-config` 0.1.0.1, and the meta-packages 0.1.0.3. |
 | AUR packages | 7 pinned in `packages/aur.lock` | Built locally and in CI. hepmc carries one patch, `packages/aur-patches/hepmc/`, for ROOT 6.42's missing `uring::uring` CMake target. |
 | Package resolution matrix | Passes, 48 of 48 | Locally and in CI, at `675810e`. |
 | Smoke tests (`tests/packages/smoke.sh`) | **Fixed, not yet run** | The `blinux-tools` (local and CI) and `yay` (CI only) failures were faults in the test ([smoke-test-failure.md](smoke-test-failure.md)). The fixed `blinux-tools` check passes as a unit test against `tools/bin`. emacspeak, aster-math and blinux-config passed already. |
@@ -45,7 +40,7 @@ Every package builds, locally and in CI. The package tests and the ISO build fai
 | `upstream` | Mondays | Passed | — |
 | `release` | a `v*` tag | Never run | Stops at the size check while the ISO is over 2 GiB |
 
-The four jobs that run `build-repo.sh` now fetch the full git history (`fetch-depth: 0`), which the package versions need. A unit test checks this for every workflow job.
+The four jobs that run `build-repo.sh` now fetch the full git history (`fetch-depth: 0`), which the package versions need. A unit test checks this for every workflow job. The `ci` run for `8cb1da6` will fail in `packages` on emacspeak, like the local build. The next push fixes that.
 
 ## What Blinux ships, in brief
 
@@ -65,6 +60,7 @@ The four jobs that run `build-repo.sh` now fetch the full git history (`fetch-de
 - **The ISO's size.** See the decision below.
 - **The hepmc patch is a workaround.** It defines a CMake target that ROOT's config should define. It's guarded, so it does nothing once ROOT fixes this. If a hepmc pin bump makes it stop applying, the build says so and stops.
 - **Versions while you work.** Building with uncommitted changes to `tools/`, `config/`, `keys/` or a PKGBUILD gives a time-stamped version, so every such build makes a new package. Commit before building anything you mean to publish. Packages built in a clone with only part of the history stop with a clear error.
+- **The `-git` AUR packages aren't really pinned.** `oh-my-zsh-git` and `zsh-theme-powerlevel10k-git` build whatever their upstream branch holds, and are rebuilt on every run, because the pinned PKGBUILD names an older version than the one built. It costs about a minute. Fixing it means pinning their upstream commit too.
 - **The host's pacman cache** still holds the old `blinux-tools-0.1.0-1` and `blinux-config-0.1.0-1`. Nothing will ask for those names again, so they're harmless; `sudo paccache -r` clears old versions.
 - **The live ISO has no Broadcom `wl` driver,** like the stock Arch ISO. Broadcom cards that need it get no Wi-Fi on the live system. Use Ethernet, or the offline install, which needs no network.
 

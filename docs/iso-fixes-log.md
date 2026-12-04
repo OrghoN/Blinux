@@ -76,6 +76,33 @@ Five unit tests use a small git repository of their own. They check the commit c
 - **Pushing.** The four commits are local. Step 1 pushes them.
 - **The ISO's size.** From the package sizes in the sync databases, the offline cache is about 1.9 GiB, and it's already compressed, so it won't shrink further. The live system adds about 1.1 GiB of packages before squashfs. So the ISO will probably be around 3 GiB. That's over GitHub's 2 GiB limit per release file, and `release.yml` stops on purpose when the ISO is bigger. Which way to go is your decision: the options are in [repo-state.md](repo-state.md#decisions-waiting-on-you).
 
+## Follow-up: emacspeak became 60.0.2
+
+Your first run of the new step 3 (`logs/03-repo.log`, commit `8cb1da6`) stopped at emacspeak:
+
+```text
+==> Making package: emacspeak 60.0.2-1
+curl: (22) The requested URL returned error: 404
+==> ERROR: Failure while downloading https://github.com/tvraman/emacspeak/releases/download/60.0.2/emacspeak-60.0.2.tar.bz2
+```
+
+That was my mistake in `c36c088`. It numbered the version of every package in `pkgbuilds/`, but emacspeak and aster-math carry their upstream versions, and emacspeak's source URL is built from `pkgver`. So `60.0` became `60.0.2`, a release that doesn't exist. CI's run for `8cb1da6` builds from scratch, so it fails the same way.
+
+**`c83216b`** numbers only the `blinux-*` packages, whose `pkgver` is the project's own. The versioning tests now use a package named `blinux-fake`, and a new test checks that a package with an upstream version keeps it; it fails on `c36c088`. I also staged all six local packages from this repository and read their versions:
+
+| Package | Version |
+| --- | --- |
+| emacspeak | 60.0 |
+| aster-math | 20230817 |
+| blinux-keyring | 1.1 |
+| blinux-tools | 0.1.0.13 |
+| blinux-config | 0.1.0.1 |
+| blinux-meta | 0.1.0.3 |
+
+emacspeak and aster-math match what's already in `repo/x86_64`, so they count as up to date. `make lint STRICT=1` passes, and 112 of 112 unit tests pass as your user and as root.
+
+The same log showed something unrelated. `oh-my-zsh-git` and `zsh-theme-powerlevel10k-git` are rebuilt on every run, from whatever their upstream branch holds at that moment. Their AUR pin fixes the PKGBUILD, whose `pkgver` is old (`r7424`), but not the upstream commit, and `pkgver()` then renames the package. So the file the build looks for never exists. It's harmless and costs about a minute, but their contents aren't pinned. It's listed in [repo-state.md](repo-state.md#known-limits-and-loose-ends) and not fixed yet.
+
 ## Commits
 
 | Commit | What |
@@ -83,4 +110,5 @@ Five unit tests use a small git repository of their own. They check the commit c
 | `946ade0` | ISO and installer: Arch dropped broadcom-wl |
 | `2a65244` | make test-iso, test-a11y: stop when there is no ISO |
 | `c36c088` | build-repo.sh: version Blinux's own packages from git history |
-| the docs commit after them | this log, [repo-state.md](repo-state.md), the next steps rewritten, and the broadcom notes |
+| `8cb1da6` | this log, [repo-state.md](repo-state.md), the next steps rewritten, and the broadcom notes |
+| `c83216b` | build-repo.sh: number only blinux-* package versions |
