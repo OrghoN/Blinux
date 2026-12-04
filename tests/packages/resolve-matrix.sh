@@ -26,11 +26,25 @@ source "$ROOT_DIR/tools/lib/packages.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 conf="$work/pacman.conf"
-{
-    sed -n '/^\[options\]/,/^\[/p' /etc/pacman.conf | sed '$d'
-    printf '\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n'
-    printf '\n[blinux]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$REPO_DIR"
-} >"$conf"
+# A config of its own, not a copy of the host's [options]: those can bring
+# along repositories (or Includes) and a DownloadUser that can't write into
+# this private scratch directory.
+cat >"$conf" <<EOF
+[options]
+Architecture = auto
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+[blinux]
+SigLevel = Optional TrustAll
+Server = file://$REPO_DIR
+EOF
 mkdir -p "$work/db"
 pacman -Sy --config "$conf" --dbpath "$work/db" >/dev/null
 
