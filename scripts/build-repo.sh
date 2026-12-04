@@ -22,6 +22,8 @@
 #   GPGKEY       if set, sign every package and the database with this key
 #   BUILD_USER   unprivileged user for builds when running as root (default: builder,
 #                or $SUDO_USER when run through sudo)
+#   PGP_KEYSERVER  where to fetch source signing keys that a package doesn't ship
+#                (default: hkps://keyserver.ubuntu.com)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,6 +31,7 @@ REPO_DIR="${REPO_DIR:-$ROOT/repo/x86_64}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 CHROOT_DIR="$BUILD_DIR/chroot"
 REPO_NAME=blinux
+PGP_KEYSERVER="${PGP_KEYSERVER:-hkps://keyserver.ubuntu.com}"
 MODE=chroot
 FORCE=0
 ONLY=()
@@ -211,6 +214,34 @@ already_built() {
     return 0
 }
 
+user_gpg() {
+    # gpg with the keyring makepkg checks source signatures against: the
+    # build user's, reached the way makechrootpkg runs makepkg --verifysource.
+    if is_root; then
+        sudo -u "$(build_user)" --preserve-env=GNUPGHOME gpg --batch "$@"
+    else
+        gpg --batch "$@"
+    fi
+}
+
+import_pgp_keys() {
+    # Import the keys a package's sources are signed with (validpgpkeys), so
+    # makepkg can verify them: from the package's keys/pgp/, where AUR
+    # packages keep them, or else from a keyserver.
+    local dir="$1" key
+    [[ -f "$dir/.SRCINFO" ]] || return 0
+    while read -r key; do
+        user_gpg --list-keys "$key" >/dev/null 2>&1 && continue
+        if [[ -f "$dir/keys/pgp/$key.asc" ]]; then
+            log "Importing PGP key $key from $(basename "$dir")/keys/pgp"
+            user_gpg --import "$dir/keys/pgp/$key.asc"
+        else
+            log "Fetching PGP key $key from $PGP_KEYSERVER"
+            user_gpg --keyserver "$PGP_KEYSERVER" --recv-keys "$key"
+        fi
+    done < <(awk -F' = ' '$1 ~ /^[[:space:]]*validpgpkeys$/ {print $2}' "$dir/.SRCINFO")
+}
+
 build_dir() {
     # AUR packages skip their own test suites (--nocheck): their checkdepends
     # form cycles. Blinux's packages always run check().
@@ -225,6 +256,7 @@ build_dir() {
         return 0
     fi
     log "Building $(basename "$dir")"
+    import_pgp_keys "$dir"
     case "$MODE" in
         chroot)
             (cd "$dir" && makechrootpkg -c -U "$user" -r "$CHROOT_DIR" -- --noconfirm "${extra[@]}")

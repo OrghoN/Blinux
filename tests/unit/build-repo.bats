@@ -197,3 +197,87 @@ build_tools() {
     [ -f "$REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst" ]
     grep -q "^repo-add -q -R $REPO_DIR/blinux.db.tar.zst $REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst$" "$STUB_LOG"
 }
+
+# build-repo.sh in a tree of its own with one local package, fakepkg, whose
+# .SRCINFO lists the given validpgpkeys. gpg is stubbed: GPG_KNOWN lists the
+# keys it already has.
+fake_tree() {
+    T="$BATS_TEST_TMPDIR/tree"
+    mkdir -p "$T/scripts" "$T/pkgbuilds/fakepkg" "$T/packages"
+    cp "$REPO/scripts/build-repo.sh" "$T/scripts/"
+    : >"$T/packages/aur.lock"
+    echo fakepkg >"$T/pkgbuilds/ORDER"
+    : >"$T/pkgbuilds/fakepkg/PKGBUILD"
+    {
+        echo "pkgbase = fakepkg"
+        local k
+        for k in "$@"; do printf '\tvalidpgpkeys = %s\n' "$k"; done
+        echo
+        echo "pkgname = fakepkg"
+    } >"$T/pkgbuilds/fakepkg/.SRCINFO"
+    stub_build
+    export MAKEPKG_LIST="$BUILD_DIR/pkgs/fakepkg/fakepkg-1-1-any.pkg.tar.zst"
+    cat >"$STUBS/sudo" <<'EOF'
+#!/bin/sh
+echo "sudo $*" >>"$STUB_LOG"
+while [ "$1" != gpg ]; do shift; done
+exec "$@"
+EOF
+    cat >"$STUBS/gpg" <<'EOF'
+#!/bin/sh
+echo "gpg $*" >>"$STUB_LOG"
+case " $* " in
+    *" --list-keys "*) for k in $GPG_KNOWN; do case " $* " in *" $k "*) exit 0 ;; esac; done; exit 2 ;;
+esac
+exit 0
+EOF
+    chmod +x "$STUBS/sudo" "$STUBS/gpg"
+}
+
+build_fake() {
+    run "$T/scripts/build-repo.sh"
+}
+
+@test "a source signing key is fetched for the build user before the build" {
+    fake_tree 70CDE487C45540307F86972BE2FD58BF20485F50
+    build_fake
+    [ "$status" -eq 0 ]
+    grep -q "^sudo -u $BUILD_USER --preserve-env=GNUPGHOME gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys 70CDE487C45540307F86972BE2FD58BF20485F50$" "$STUB_LOG"
+    local fetch build
+    fetch="$(grep -n 'recv-keys' "$STUB_LOG" | head -1 | cut -d: -f1)"
+    build="$(grep -n '^makechrootpkg' "$STUB_LOG" | cut -d: -f1)"
+    [ "$fetch" -lt "$build" ]
+}
+
+@test "a key the package ships in keys/pgp is imported from there, not fetched" {
+    fake_tree AAAA1111
+    mkdir -p "$T/pkgbuilds/fakepkg/keys/pgp"
+    : >"$T/pkgbuilds/fakepkg/keys/pgp/AAAA1111.asc"
+    build_fake
+    [ "$status" -eq 0 ]
+    grep -q "gpg --batch --import $BUILD_DIR/pkgs/fakepkg/keys/pgp/AAAA1111.asc$" "$STUB_LOG"
+    ! grep -q 'recv-keys' "$STUB_LOG"
+}
+
+@test "keys the build user already has are not fetched again, the rest are" {
+    GPG_KNOWN="AAAA1111" fake_tree AAAA1111 BBBB2222
+    GPG_KNOWN="AAAA1111" build_fake
+    [ "$status" -eq 0 ]
+    ! grep -q 'recv-keys AAAA1111' "$STUB_LOG"
+    grep -q 'recv-keys BBBB2222' "$STUB_LOG"
+}
+
+@test "a package without validpgpkeys needs no gpg at all" {
+    fake_tree
+    build_fake
+    [ "$status" -eq 0 ]
+    ! grep -q '^gpg' "$STUB_LOG"
+}
+
+@test "a key that can't be fetched stops the build" {
+    fake_tree CCCC3333
+    printf '#!/bin/sh\necho "gpg $*" >>"$STUB_LOG"\nexit 2\n' >"$STUBS/gpg"
+    build_fake
+    [ "$status" -ne 0 ]
+    ! grep -q '^makechrootpkg' "$STUB_LOG"
+}
