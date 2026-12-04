@@ -93,3 +93,26 @@ print('ok')"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }
+
+@test "make test-iso and test-a11y stop when there is no ISO, instead of skipping every test" {
+    cd "$REPO"
+    run make --no-print-directory test-iso ISO= PYTEST=true
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"no ISO to test"* ]]
+    run make --no-print-directory test-a11y ISO="$BATS_TEST_TMPDIR/none.iso" PYTEST=true
+    [ "$status" -ne 0 ]
+    touch "$BATS_TEST_TMPDIR/blinux.iso"
+    run make --no-print-directory test-iso ISO="$BATS_TEST_TMPDIR/blinux.iso" PYTEST=true
+    [ "$status" -eq 0 ]
+}
+
+@test "make picks the newest ISO in out/" {
+    mkdir -p "$BATS_TEST_TMPDIR/r/out"
+    cp "$REPO/Makefile" "$BATS_TEST_TMPDIR/r/"
+    touch -d '2026-01-02' "$BATS_TEST_TMPDIR/r/out/blinux-2026.01.02-x86_64.iso"
+    touch -d '2026-01-01' "$BATS_TEST_TMPDIR/r/out/blinux-2026.01.01-x86_64.iso"
+    touch -d '2026-01-03' "$BATS_TEST_TMPDIR/r/out/blinux-2025.12.31-x86_64.iso"
+    run make --no-print-directory -C "$BATS_TEST_TMPDIR/r" test-iso PYTEST=echo
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"--iso out/blinux-2025.12.31-x86_64.iso"* ]]
+}

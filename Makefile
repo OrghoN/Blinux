@@ -23,7 +23,8 @@ BATS       ?= bats
 PYTEST     ?= $(PYTHON) -m pytest
 STRICT     ?= 0
 SUDO       ?= sudo
-ISO        ?= $(firstword $(wildcard out/blinux-*.iso))
+# The newest ISO in out/, as tests/conftest.py picks it.
+ISO        ?= $(shell ls -t out/blinux-*.iso 2>/dev/null | head -n 1)
 CASES      ?=
 FIRMWARE   ?=
 PYTEST_ARGS ?=
@@ -32,7 +33,7 @@ SHELL_FILES := $(shell git ls-files 'scripts/*.sh' 'tools/bin/*' 'tools/lib/*.sh
 	'tests/static/*.sh' 'tests/packages/*.sh' 'config/usr/lib/blinux/*.sh' 2>/dev/null)
 
 .PHONY: help lint lint-shell lint-lists lint-configs lint-meta lint-docs unit \
-	repo packages packages-tests iso test-iso test-a11y test ci meta lock fmt clean
+	repo packages packages-tests iso has-iso test-iso test-a11y test ci meta lock fmt clean
 
 help:
 	@sed -n '2,/^$$/p' Makefile | sed 's/^# \{0,1\}//'
@@ -85,11 +86,17 @@ packages-tests:
 iso:
 	$(SUDO) scripts/build-iso.sh
 
-test-iso:
+# Without an ISO, pytest skips every QEMU test and still exits 0, so a run
+# that tested nothing looked like a pass. Stop first instead.
+has-iso:
+	@test -n "$(ISO)" && test -f "$(ISO)" || \
+		{ echo "error: no ISO to test$(if $(ISO), ($(ISO) does not exist)): run make iso, or pass ISO=path" >&2; exit 1; }
+
+test-iso: has-iso
 	$(PYTEST) tests/integration -m "not a11y" --iso "$(ISO)" $(PYTEST_ARGS) \
 		$(if $(CASES),--cases "$(CASES)") $(if $(FIRMWARE),--firmware "$(FIRMWARE)")
 
-test-a11y:
+test-a11y: has-iso
 	$(PYTEST) tests/a11y -m a11y --iso "$(ISO)" $(PYTEST_ARGS)
 
 # ---------------------------------------------------------------- shortcuts
