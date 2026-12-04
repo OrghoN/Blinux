@@ -73,3 +73,14 @@ print('ok')"
     run bash -c "cd '$REPO' && grep -nwE 'geant4|lhapdf|fastjet-contrib|clhep' packages/*.txt packages/aur.lock pkgbuilds/*/PKGBUILD pkgbuilds/*/.SRCINFO | grep -v ':[0-9]*:#'"
     [ "$status" -eq 1 ]
 }
+
+@test "every script that is run directly is executable in git" {
+    # scripts/build-iso.sh was committed as 644, so "sudo scripts/build-iso.sh"
+    # (make iso, and CI's iso job) failed with "command not found".
+    run bash -c "cd '$REPO' && git ls-files -s scripts tools/bin tests/static tests/packages |
+        while read -r mode _ _ path; do
+            head -c2 \"\$path\" | grep -q '#!' && [ \"\$mode\" != 100755 ] && echo \"\$path\"
+        done; true"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
