@@ -21,7 +21,7 @@ declare -A DESC=(
     [base]="Blinux base stack: system, audio and speech, GNOME on Wayland, zsh, Emacs with Emacspeak, yay"
     [aster]="Blinux optional stack: AsTeR spoken math with Software DECtalk"
     [docs]="Blinux optional stack: TeX Live, pandoc and braille translation"
-    [hep]="Blinux optional stack: high energy physics (ROOT, Geant4, Pythia8, FastJet, scikit-hep)"
+    [hep]="Blinux optional stack: high energy physics (ROOT, Pythia8, FastJet, HepMC3)"
     [ml]="Blinux optional stack: machine learning on the CPU (PyTorch, scikit-learn, Jupyter)"
     ["ml-cuda"]="Blinux optional stack: machine learning with CUDA (python-pytorch-cuda)"
 )

@@ -34,7 +34,7 @@ What gets installed comes in two layers.
 - **Optional stacks:** chosen in the installer, and installable at any time later:
   - `blinux-aster`: AsTeR spoken math (its DECtalk voice is built locally by `blinux-aster-setup`)
   - `blinux-docs`: TeX Live, pandoc and liblouis braille translation
-  - `blinux-hep`: ROOT, Geant4, Pythia8, FastJet, HepMC3, LHAPDF and Apptainer. For uproot, awkward and hist, use `uv pip install uproot awkward hist` in each project
+  - `blinux-hep`: ROOT, Pythia8, FastJet, HepMC3 and Apptainer. Geant4, LHAPDF and FastJet contrib are left out: Geant4 takes hours to build, and the other two download from HepForge, which blocks unattended downloads. Install them yourself with `yay -S geant4 lhapdf fastjet-contrib` if you need them. For uproot, awkward and hist, use `uv pip install uproot awkward hist` in each project
   - `blinux-ml`: PyTorch, scikit-learn, pandas, Jupyter
   - `blinux-ml-cuda`: the same with GPU PyTorch
 - **Graphics drivers:** an install-time choice. Open source drivers are the default; NVIDIA proprietary, or NVIDIA with CUDA, are downloaded during installation. They're never on the ISO.

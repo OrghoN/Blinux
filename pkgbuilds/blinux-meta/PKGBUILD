@@ -6,7 +6,7 @@
 pkgbase=blinux-meta
 pkgname=('blinux-base' 'blinux-aster' 'blinux-docs' 'blinux-hep' 'blinux-ml' 'blinux-ml-cuda' )
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 arch=('any')
 url="https://github.com/OrghoN/Blinux"
 license=('GPL-3.0-or-later')
@@ -172,18 +172,15 @@ package_blinux-docs() {
 }
 
 package_blinux-hep() {
-  pkgdesc="Blinux optional stack: high energy physics (ROOT, Geant4, Pythia8, FastJet, scikit-hep)"
+  pkgdesc="Blinux optional stack: high energy physics (ROOT, Pythia8, FastJet, HepMC3)"
   depends=(
     'apptainer'
     'boost'
     'eigen'
     'fastjet'
-    'fastjet-contrib'
     'gcc-fortran'
-    'geant4'
     'gsl'
     'hepmc'
-    'lhapdf'
     'pythia8'
     'root'
   )

@@ -1,6 +1,6 @@
 pkgbase = blinux-meta
 	pkgver = 0.1.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/OrghoN/Blinux
 	arch = any
 	license = GPL-3.0-or-later
@@ -157,17 +157,14 @@ pkgname = blinux-docs
 	depends = texlive-xetex
 
 pkgname = blinux-hep
-	pkgdesc = Blinux optional stack: high energy physics (ROOT, Geant4, Pythia8, FastJet, scikit-hep)
+	pkgdesc = Blinux optional stack: high energy physics (ROOT, Pythia8, FastJet, HepMC3)
 	depends = apptainer
 	depends = boost
 	depends = eigen
 	depends = fastjet
-	depends = fastjet-contrib
 	depends = gcc-fortran
-	depends = geant4
 	depends = gsl
 	depends = hepmc
-	depends = lhapdf
 	depends = pythia8
 	depends = root
 

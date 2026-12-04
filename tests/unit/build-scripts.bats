@@ -66,3 +66,10 @@ print('ok')"
     run bash -c 'cd "$1" && shift && grep -nE "^[[:space:]]*\[[A-Za-z0-9_]+( - [A-Za-z0-9_]+)+\]=" "$@"' _ "$REPO" "${files[@]}"
     [ "$status" -eq 1 ]
 }
+
+@test "geant4, lhapdf and fastjet-contrib stay out of the build" {
+    # geant4 takes hours to build; lhapdf and fastjet-contrib download from
+    # HepForge, which blocks unattended downloads. See packages/hep.txt.
+    run bash -c "cd '$REPO' && grep -nwE 'geant4|lhapdf|fastjet-contrib|clhep' packages/*.txt packages/aur.lock pkgbuilds/*/PKGBUILD pkgbuilds/*/.SRCINFO | grep -v ':[0-9]*:#'"
+    [ "$status" -eq 1 ]
+}

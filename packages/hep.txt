@@ -1,11 +1,8 @@
 # blinux-hep: high energy physics, optional.
 root
-geant4
 pythia8
 hepmc
 fastjet
-fastjet-contrib
-lhapdf
 apptainer
 gcc-fortran
 boost
@@ -16,3 +13,8 @@ gsl
 #   awkward's needs the CUDA toolkit to build. Install the PyPI wheels per
 #   project instead: uv pip install uproot awkward hist
 # - delphes: not packaged; build from source or use an apptainer image.
+# - geant4: left out (with clhep, which only it needs). Its build takes hours
+#   and its data sets are large; install it later with yay -S geant4.
+# - fastjet-contrib, lhapdf: their sources are on HepForge, which now serves
+#   scripts an anti-bot page instead of the tarball, so they can't be built
+#   unattended. lhapdf's AUR source URL is also dead (a 404).

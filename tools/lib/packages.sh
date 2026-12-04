@@ -17,7 +17,7 @@ stack_describe() {
     case "$1" in
         aster) echo "AsTeR spoken math, with Software DECtalk" ;;
         docs) echo "documents: TeX Live, pandoc and braille translation" ;;
-        hep) echo "high energy physics: ROOT, Geant4, Pythia and more" ;;
+        hep) echo "high energy physics: ROOT, Pythia, FastJet and more" ;;
         ml) echo "machine learning: PyTorch, scikit-learn, Jupyter" ;;
     esac
 }
