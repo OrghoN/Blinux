@@ -15,3 +15,5 @@ __pycache__/
 .pytest_cache/
 # test artifacts (WAVs, serial logs, disk images)
 /tests/integration/artifacts/
+# local make logs (docs/next-steps.md writes them here)
+/docs/*.log
