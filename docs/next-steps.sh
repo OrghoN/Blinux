@@ -8,9 +8,8 @@ exit 0
 # ---- Once in every new terminal: load the logged helper
 source scripts/logged.sh
 
-# ---- 1. Push, and record where things stand
+# ---- 1. Push, and follow CI
 logged 01-push.log git push
-logged 01-tools.log pacman -Q archiso devtools arch-install-scripts qemu-full edk2-ovmf libisoburn github-cli bats shellcheck shfmt markdownlint-cli2 lychee
 logged 01-git.log git status -sb
 # wait about 15 seconds after the push, so the new CI run exists
 logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
@@ -25,18 +24,16 @@ logged 02-lint.log make lint STRICT=1
 logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 
-# ---- 3. Test the packages (the build is done; 03-repo.log only if a package changed)
+# ---- 3. Rebuild Blinux's own packages, and test them
 logged 03-repo.log sudo scripts/build-repo.sh
+logged 03-repo-files.log ls repo/x86_64
 logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
 logged 03-packages-tests.log make packages-tests
-# only for a clean start, instead of the two lines above, followed by them:
-logged 03-clean.log sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf build/pkgs build/aur build/sources repo/x86_64
-logged 03-chroot.log sudo scripts/build-repo.sh --only blinux-tools blinux-config
-logged 03-chroot-pacman-conf.log grep -A2 '^\[blinux\]' build/chroot/root/etc/pacman.conf
 
 # ---- 4. Build the ISO
+logged 04-disk.log df -h . /var/cache/pacman/pkg
 logged 04-iso.log make iso
-logged 04-iso-size.log ls -lh out/
+logged 04-iso-size.log ls -l --block-size=M out/
 
 # ---- 5. Run the QEMU tests
 logged 05-test-iso-minimal.log make test-iso CASES=minimal FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"

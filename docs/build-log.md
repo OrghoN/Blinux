@@ -9,7 +9,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - **A talking live ISO.** The stock Arch `releng` archiso profile, with the speakup speech entry as the default in systemd-boot, syslinux and GRUB (5-second timeout). The welcome message is plain text and points to the installer. The base stack is carried on the ISO as an offline package cache.
 - **`blinux-install`, the talking installer.** It asks one question at a time, reads every option aloud with its number, requires the disk to be confirmed twice, and reads back a summary before anything changes. It also runs unattended from a JSON config.
   - It partitions for UEFI (systemd-boot) or BIOS (GRUB), with optional LUKS2.
-  - It installs the base stack offline, then downloads the install-time choices when there's a network: NVIDIA, NVIDIA + CUDA, the optional stacks and broadcom-wl.
+  - It installs the base stack offline, then downloads the install-time choices when there's a network: NVIDIA, NVIDIA + CUDA, the optional stacks and broadcom-wl-dkms.
   - It sends pacman's output to a log and speaks a short line for each step, instead of having speakup read thousands of lines aloud.
 - **Packages in `[blinux]`:**
   - `blinux-tools`: the installer and helpers
@@ -77,7 +77,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 | JAX in `blinux-ml`; uproot, awkward and hist in `blinux-hep` | Left out and documented: install them from PyPI with `uv pip install` | `python-jaxlib` compiles XLA from source. The scikit-hep AUR packages are flagged out of date, and awkward's needs the whole CUDA toolkit to build. The PyPI wheels install in seconds. |
 | Publish the stable repo, then build the ISO and test it | Build and test first; publish the stable repo only after the release ISO passes | A failing release candidate should never reach installed systems through `pacman -Syu`. |
 | `iwd` in the base stack | Live ISO only | NetworkManager manages Wi-Fi on the installed system. |
-| `broadcom-wl` never on the ISO | Kept on the live ISO only | The stock Arch ISO ships it so Broadcom Wi-Fi works in the live system. It stays out of the installed base unless the installer detects the card and asks. |
+| `broadcom-wl` never on the ISO | Kept on the live ISO only, later dropped | The stock Arch ISO shipped it so Broadcom Wi-Fi worked in the live system. It stayed out of the installed base unless the installer detected the card and asked. Arch has since dropped `broadcom-wl` for `broadcom-wl-dkms`, and the stock ISO no longer ships either, so neither does Blinux's; the installer installs `broadcom-wl-dkms` ([iso-fixes-log.md](iso-fixes-log.md)). |
 
 ---
 

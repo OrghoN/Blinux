@@ -1,24 +1,17 @@
 # Next steps
 
-Rewritten on 2026-12-04, after the first local `make packages` and `make iso` runs. Their logs showed three problems, fixed in commits `70774c1` and `6498f12`; see [make-fixes-log.md](make-fixes-log.md#the-first-local-build-hepmc-and-the-iso-script). Updated the same day after the first smoke test run: two broken checks, explained and fixed in [smoke-test-failure.md](smoke-test-failure.md).
+Rewritten from scratch on 2026-12-04, after the first `make iso` run. That run, and a closer look at the repository, turned up four problems, now fixed in commits that aren't pushed yet. [iso-fixes-log.md](iso-fixes-log.md) says what was wrong and what changed. [repo-state.md](repo-state.md) describes where everything stands, and the one decision waiting on you.
 
 Every command is also in [next-steps.sh](next-steps.sh), one per line, in the same order, so you can copy them one at a time. Don't run that file as a whole: some steps need you to look at a result before going on. Run everything from the top of the repository.
 
-## Where things stand
+## In short
 
-| Area | State |
-| --- | --- |
-| Tools | All installed: devtools, archiso, QEMU, bats, shellcheck, shfmt, markdownlint, lychee, `gh` (logged in), and the test venv in `.venv` |
-| `make lint STRICT=1`, `make unit` | Pass locally, as your user and as root (102 tests). Passed in CI at the last push. |
-| Your local package build | Done: every package is in `repo/x86_64`, hepmc included, with its patch from `packages/aur-patches/`. Only `blinux-keyring` is skipped, until step 6. |
-| `make packages-tests` | The resolution matrix passes, 48/48, locally and in CI. The smoke tests failed `blinux-tools` locally, and `blinux-tools` and `yay` in CI. Both were faults in the test, not the packages: see [smoke-test-failure.md](smoke-test-failure.md). Fixed, but not yet run, since it needs root: step 3 reruns it. |
-| `make iso` | Failed with `scripts/build-iso.sh: command not found`: the script had never been marked executable in git. Fixed in `70774c1`. |
-| The smoke test fix | Committed locally, **not pushed yet**. Step 1 pushes it. |
-| CI `packages` job | The run for `675810e` built every package and passed the resolution matrix, then failed the smoke tests above. A download that can't connect, as fastjet.fr once did, is a network failure: step 1 says how to rerun. |
-| CI `testing-repo` workflow | Fails on every push until the signing key exists (step 6): `SIGNING_KEY is empty`. |
-| QEMU tests, signing, release | Not started. |
-
-No decisions are waiting on you.
+1. Push. CI should get through `packages` for the first time, then run the `iso` and `integration-smoke` jobs, which have never run.
+2. Run the fast checks.
+3. Rebuild Blinux's own packages, which now get real version numbers, then rerun the package tests.
+4. Build the ISO, and note its size.
+5. Run the QEMU tests against it.
+6. Then the signing key, signatures, real hardware, DECtalk, branch protection and the release, as before.
 
 ## How the logging works
 
@@ -26,7 +19,7 @@ Every command whose result needs checking runs through a small helper, `logged`,
 
 If a log has no `# exit status` line at the end, the command was stopped before it finished, for example with Ctrl+C.
 
-So when a step fails, or you're not sure it worked, nothing needs running again: tell Claude "read `logs/03-repo.log`", or open the file yourself. Logs are named after their step, so `ls logs/` shows how far you got.
+So when a step fails, or you're not sure it worked, nothing needs running again: tell Claude "read `logs/04-iso.log`", or open the file yourself. Logs are named after their step, so `ls logs/` shows how far you got. Logs from before this rewrite are still there, until a step overwrites them. The commit in a log's first line tells you which run it is from.
 
 Load the helper once in every new terminal, from the top of the repository. It works in zsh and bash.
 
@@ -36,40 +29,37 @@ source scripts/logged.sh
 
 Commands that ask for a passphrase, or print secrets, are deliberately not logged.
 
-## 1. Push, and record where things stand
+## 1. Push, and follow CI
 
-Push the unpushed commit. That starts CI. Then log the tool versions and the repository state.
+There are five unpushed commits: the smoke test fix, the three fixes from this round and the docs. Push them, then log the state of the repository.
 
 ```sh
 logged 01-push.log git push
-logged 01-tools.log pacman -Q archiso devtools arch-install-scripts qemu-full edk2-ovmf libisoburn github-cli bats shellcheck shfmt markdownlint-cli2 lychee
 logged 01-git.log git status -sb
 ```
 
 **Check:** `01-push.log` ends with `# exit status: 0`. `01-git.log` says `## main...origin/main` with nothing after it.
 
-Then follow the new `ci` run. Wait about 15 seconds after the push first, so the run exists; otherwise the lookup finds the previous run. `gh` needs a run ID when its output goes to a file, so each command looks up the newest `ci` run, and the log records which run it was. The `packages` job builds every AUR package and every Blinux package, so the run can take an hour or more. You don't have to watch it: step 3 can run at the same time. If you stop watching with Ctrl+C, the run carries on, and its log simply has no exit status line.
+Then follow the new `ci` run. Wait about 15 seconds after the push first, so the run exists; otherwise the lookup finds the previous run. Each command looks up the newest `ci` run, and the log records which run it was. The `packages` job builds every package from scratch and can take an hour or more. You don't have to watch it: steps 2 to 4 can run at the same time. If you stop watching with Ctrl+C, the run carries on.
 
 ```sh
 logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 01-ci-runs.log gh run list --limit 10
 ```
 
-When `01-ci-runs.log` shows the newest `ci` run as `completed failure`, log the failed steps of that run:
+When the newest `ci` run in `01-ci-runs.log` shows `completed failure`, log its failed steps:
 
 ```sh
 logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
 ```
 
-**Check:** the newest `ci` run says `success`. If it failed, `01-ci-failed.log` holds the error, usually just above `##[error]Process completed`.
+**Check:** the newest `ci` run says `success`. This would be the first time `packages` passes, and the first time `iso` and `integration-smoke` run at all, so a failure in those two is new ground: `01-ci-failed.log` holds the error, usually just above `##[error]Process completed`. `testing-repo` keeps failing with `SIGNING_KEY is empty` until step 6. That's expected.
 
 If the error is a download that couldn't connect, such as `curl: (28) Failed to connect` followed by `Could not download sources`, that's the network between GitHub and the source's server, not the code. Rerun just the failed jobs:
 
 ```sh
 logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --failed
 ```
-
-The `iso` and `integration-smoke` jobs only run once `packages` passes, so they may fail further on. That's new ground.
 
 ## 2. Run the fast checks
 
@@ -81,54 +71,51 @@ logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 ```
 
-**Check:** each log ends with `# exit status: 0`. The two unit logs end their test list with `ok 102`. If lint fails on formatting after you change something, `make fmt` fixes what it can by itself.
+**Check:** each log ends with `# exit status: 0`. The two unit logs end their test list with `ok 111`. If lint fails on formatting after you change something, `make fmt` fixes what it can by itself.
 
-## 3. Test the packages
+## 3. Rebuild Blinux's own packages, and test them
 
-Your package build finished (`logs/03-repo.log`, exit status 0), so there is nothing to rebuild: the smoke test fix only changed the tests. If you change a package later, `sudo scripts/build-repo.sh` rebuilds only what changed:
+Blinux's own packages now take their version from the git history of their sources, so the copies in `repo/x86_64` are out of date and will be rebuilt: `blinux-tools` 0.1.0.13, `blinux-config` 0.1.0.1, and `blinux-base` and the other meta-packages 0.1.0.3. The AUR packages haven't changed, so they're skipped. This takes a few minutes.
 
 ```sh
 logged 03-repo.log sudo scripts/build-repo.sh
+logged 03-repo-files.log ls repo/x86_64
 ```
 
-First, run the smoke test that failed on its own. It takes a minute or two:
+**Check:** `03-repo.log` shows `Building blinux-tools`, `Building blinux-config` and `Building blinux-meta`, `is up to date` for every AUR package, and ends with `Repository ready` and `# exit status: 0`. `03-repo-files.log` lists `blinux-tools-0.1.0.13-1-any.pkg.tar.zst`, and no `blinux-tools-0.1.0-1` any more. `blinux-keyring` is skipped until step 6.
+
+If you commit something under `tools/` or `config/` later, the next build gives it a new number by itself. If you build with uncommitted changes, the version gets the time added, such as `0.1.0.13.1764860000`, so each build of work in progress is new too.
+
+Then the package tests. First the smoke test that failed last time, then all of them. The resolution matrix checks that every combination of graphics driver and optional stacks installs without conflicts: 48 combinations. The smoke tests install each package into a fresh root and run a quick check in it.
 
 ```sh
 logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
-```
-
-**Check:** `ok: blinux-tools`, then `smoke tests passed: blinux-tools` and `# exit status: 0`. If it fails, the FAIL line now gives the exit status, and the lines after it end with the command that failed, from `bash -x`.
-
-Then test all the packages. The resolution matrix checks that every combination of graphics driver and optional stacks installs without conflicts: 48 combinations. The smoke tests then install each package into a fresh root and run a quick check on it.
-
-```sh
 logged 03-packages-tests.log make packages-tests
 ```
 
-**Check:** `resolution matrix: 48/48 combinations resolve`, then `ok:` for yay, blinux-tools, blinux-config, emacspeak and aster-math, `smoke tests passed`, and `# exit status: 0`.
-
-If you ever need a clean start instead, for example after changing the chroot setup, delete the generated folders first. Then build the two small packages to check the chroot, and only then everything:
-
-```sh
-logged 03-clean.log sudo rm -rf --one-file-system build/chroot build/chroot-pacman.conf build/pkgs build/aur build/sources repo/x86_64
-logged 03-chroot.log sudo scripts/build-repo.sh --only blinux-tools blinux-config
-logged 03-chroot-pacman-conf.log grep -A2 '^\[blinux\]' build/chroot/root/etc/pacman.conf
-```
+**Check:** `03-smoke-tools.log` ends with `smoke tests passed: blinux-tools` and `# exit status: 0`. `03-packages-tests.log` shows `resolution matrix: 48/48 combinations resolve`, `ok:` for yay, blinux-tools, blinux-config, emacspeak and aster-math, then `smoke tests passed`. A FAIL line now gives the exit status, and the lines below it end with the command that failed.
 
 ## 4. Build the ISO
 
-This is the first real run of `scripts/build-iso.sh`. It copies `profile/` to `build/iso-profile`, downloads `blinux-base` and everything it needs into the ISO's offline cache, then runs `mkarchiso`, which works in `build/iso-work`. Allow some time and several GiB of free disk space.
+`scripts/build-iso.sh` copies `profile/` to `build/iso-profile`, downloads `blinux-base` and everything it needs into the ISO's offline cache, then runs `mkarchiso`, which works in `build/iso-work`. The last run got through the offline cache and stopped when mkarchiso couldn't find `broadcom-wl`. The package list now matches the current Arch ISO, and every package on it resolves.
+
+The work directory and the ISO together need roughly 15 GiB free, so log the free space first.
 
 ```sh
+logged 04-disk.log df -h . /var/cache/pacman/pkg
 logged 04-iso.log make iso
-logged 04-iso-size.log ls -lh out/
+logged 04-iso-size.log ls -l --block-size=M out/
 ```
 
-**Check:** `04-iso.log` shows `Offline cache:` with a size, then `Running mkarchiso`, and near the end `Built .../out/blinux-....iso (N MiB)`, followed by `# exit status: 0`. `04-iso-size.log` lists one `blinux-*.iso` with `sha256sums` and `b2sums` next to it. If it failed, the cause is just above the end, often in mkarchiso's `==> ERROR` lines or a pacman `error:`. GitHub Releases allows at most 2 GiB per file. If the ISO is bigger, trim `packages/base.txt`, or plan to host the ISO elsewhere.
+**Check:** `04-iso.log` shows `Offline cache:` with a size, then `Running mkarchiso`, and near the end `Built .../out/blinux-....iso (N MiB)` and `# exit status: 0`. If it failed, the cause is just above the end, often in mkarchiso's `ERROR` lines or a pacman `error:`.
+
+Expect `warning: ISO is over 2 GiB, which is GitHub's release asset limit`. The estimate is about 3 GiB. It doesn't stop the build or the tests, only the release in step 12. Note the size from `04-iso-size.log`: [repo-state.md](repo-state.md#decisions-waiting-on-you) has the options.
 
 ## 5. Run the QEMU tests
 
-Start with one case on UEFI, the one CI runs. Each failure also leaves a serial log, recorded audio and screenshots in `tests/integration/artifacts/`. The second command lists them into a log. Once that case passes, run every case, then the accessibility tests. Expect to adjust the serial console and audio timing.
+These now stop with `no ISO to test` if step 4 didn't produce one, instead of skipping every test and reporting success.
+
+Start with one case on UEFI, the one CI runs. Each failure also leaves a serial log, recorded audio and screenshots in `tests/integration/artifacts/`, and the second command lists them into a log. Once that case passes, run every case, then the accessibility tests. This is their first run against a real ISO, so expect to adjust the serial console and audio timing.
 
 ```sh
 logged 05-test-iso-minimal.log make test-iso CASES=minimal FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"
@@ -137,7 +124,7 @@ logged 05-test-iso.log make test-iso PYTEST=".venv/bin/python -m pytest"
 logged 05-test-a11y.log make test-a11y PYTEST=".venv/bin/python -m pytest"
 ```
 
-**Check:** each pytest log ends with a summary such as `N passed` and `# exit status: 0`. For a failure, the artifacts listed in `05-artifacts.log` are the place to look next.
+**Check:** each pytest log ends with a summary such as `N passed` and `# exit status: 0`. Look out for `skipped` in the summary: only the harness's own self-tests should pass without a VM. For a failure, the artifacts listed in `05-artifacts.log` are the place to look next.
 
 ## 6. Create the signing key and the GitHub environments
 
@@ -244,7 +231,7 @@ If `OrghoN/.dotfiles` gets an executable `blinux-bootstrap` script at its top, `
 
 ## 12. Tag v0.1.0
 
-Once steps 1 to 9 pass, tag the release. `release.yml` builds and signs everything, waits for your approval in the `release` environment, runs the full test suite on the ISO, and creates a draft release. `gh run watch --exit-status` follows the newest `release.yml` run and fails if the run fails. Give the run about 15 seconds to start after the push, or the lookup finds the previous one. Work through [the release checklist](../tests/manual/release-checklist.md) with the screen off, then publish the draft.
+Once steps 1 to 9 pass, and the ISO-size decision in [repo-state.md](repo-state.md#decisions-waiting-on-you) is made, tag the release. Until then, `release.yml` stops at `Check the size limit for release assets` whenever the ISO is over 2 GiB. `release.yml` builds and signs everything, waits for your approval in the `release` environment, runs the full test suite on the ISO, and creates a draft release. `gh run watch --exit-status` follows the newest `release.yml` run and fails if the run fails. Give the run about 15 seconds to start after the push, or the lookup finds the previous one. Work through [the release checklist](../tests/manual/release-checklist.md) with the screen off, then publish the draft.
 
 ```sh
 git tag -a v0.1.0 -m "Blinux 0.1.0"

@@ -1,0 +1,86 @@
+# Log: the first ISO build, and what it turned up
+
+2026-12-04. What I found when checking the state of the repository, the tests and the ISO after your runs of [next-steps.md](next-steps.md), and what I changed. Earlier rounds are in [make-fixes-log.md](make-fixes-log.md) and [smoke-test-failure.md](smoke-test-failure.md). The state of things afterwards is in [repo-state.md](repo-state.md).
+
+## What the logs said
+
+| Log | Commit | Result |
+| --- | --- | --- |
+| `03-repo.log` | `675810e` | Exit 0. Every package built, hepmc with its patch. Only `blinux-keyring` was skipped, as expected without a signing key. |
+| `03-packages-tests.log` | `675810e` | Exit 2: the `blinux-tools` smoke check. Fixed in `faf03fa` before this round, but not yet run again. |
+| `04-iso.log` | `faf03fa` | **Exit 2.** The offline cache downloaded, then mkarchiso stopped: `error: target not found: broadcom-wl`. |
+| `04-iso-size.log` | `faf03fa` | `out/` is empty. |
+| `05-test-iso-minimal.log` | `faf03fa` | **Exit 0, but tested nothing:** `3 passed, 3 skipped`. The 3 passes are the audio harness's self-tests. Every boot and install test was skipped with `no ISO`. |
+
+CI's last runs were for `675810e`. `ci` built every package, then failed the smoke tests that `faf03fa` fixes. `testing-repo` fails because there is no signing key yet. `nightly` last ran on `5382a25`, before the chroot fix, and failed on `Working directory ... already exists`, which that fix covers. Its `report` job fails on purpose after commenting on issue #1.
+
+So there were two problems in the logs: the ISO build, and a test that passes without testing. Looking into the first turned up two more that no log showed yet.
+
+## 1. Arch dropped `broadcom-wl` (`946ade0`)
+
+`profile/` was copied from archiso's `releng` profile when the project started. Since then, Arch replaced the prebuilt `broadcom-wl` driver with `broadcom-wl-dkms`, and releng took Broadcom off the live medium. `profile/packages.x86_64` still listed it, so mkarchiso couldn't find it.
+
+I compared `profile/` with the releng profile shipped by archiso 92, which is installed here. Apart from Blinux's deliberate changes (speech boot entries, names, the `kms` hook, `.zshrc`), the differences were all releng's changes since then:
+
+- **The package list:** `broadcom-wl` and `linux-atm` gone, `ntfsprogs` in place of `ntfs-3g`, and `ghostty-terminfo` and `kmscon-terminfo` added. `profile/packages.x86_64` holds no Blinux additions (those come from `packages/iso.txt` at build time), so I replaced it with releng's current list.
+- **`airootfs/etc/modprobe.d/broadcom-wl.conf`:** releng removed it, and I did too. It turned off the open Broadcom drivers so that `wl` could load. Without `wl`, it would only have left those cards with no driver at all.
+
+Two more places used the old package:
+
+- **The installer.** `tools/lib/install.sh` installed `broadcom-wl` when it found a Broadcom card and you said yes. That would have failed the install on exactly those machines. It now installs `broadcom-wl-dkms`, which builds the module against `linux-headers`, already in the base stack. A new unit test checks this.
+- **The lint check.** `tests/static/check-package-lists.sh` checked that every package in `packages/*.txt` exists, but never checked the ISO's own lists. It now checks `profile/packages.x86_64` and `profile/bootstrap_packages` too, and fails on the old list. Its rule that allowed `broadcom-wl` on the ISO now refuses any `broadcom-wl*` in any list, because only the installer adds it.
+
+**Checked without root:** in a user namespace, with the profile's pacman.conf plus your `[blinux]` repo, `pacman -Sp` resolves the whole live package set (482 packages) and the offline cache (`blinux-base`, microcode and open drivers: 886 packages). Every file `profiledef.sh` sets permissions for exists, and the `kms` hook the profile uses is still in mkinitcpio 42. mkarchiso itself needs root, so the ISO hasn't been built yet.
+
+## 2. `make test-iso` passed without an ISO (`2a65244`)
+
+`tests/conftest.py` skips the QEMU tests when it finds no ISO, and pytest exits 0 when everything is skipped. So `make test-iso` with no ISO looks like a pass. The nightly and release workflows call the same target, so a missing ISO there would have looked like a pass too.
+
+- `make test-iso` and `make test-a11y` now depend on a new `has-iso` target. It stops with `error: no ISO to test: run make iso, or pass ISO=path`.
+- `ISO` used to default to the first `out/blinux-*.iso` by name, while `conftest.py` takes the newest. It now takes the newest too.
+
+Two unit tests cover both.
+
+## 3. Blinux's own packages were never rebuilt (`c36c088`)
+
+I found this while checking whether the installer fix would reach the ISO. It wouldn't have.
+
+`build-repo.sh` treats a package as up to date when a file with its name and version is already in `repo/x86_64`. `blinux-tools`, `blinux-config`, `blinux-keyring` and `blinux-meta` were always version `0.1.0`, whatever `tools/` or `config/` held. Your `blinux-tools-0.1.0-1` was built from `04a7a3e` and would never have been rebuilt. Every ISO would have shipped that installer, and the smoke tests would have tested it. CI started from scratch each time, so it hid this, but it would have shown up there as soon as CI started seeding from `repo-testing`.
+
+Rebuilding under the same name isn't enough. Your pacman cache, `/var/cache/pacman/pkg`, already holds `blinux-tools-0.1.0-1-any.pkg.tar.zst`. Both `pacstrap -c` in the smoke tests and mkarchiso use that cache. A different file under the same name gives `invalid or corrupted package`. I first wrote a fix that rebuilt on a content hash, found this problem, and threw it away before committing.
+
+The fix is a version that changes whenever the sources do:
+
+- **Numbered versions.** `stage_local` sets the staged PKGBUILD's `pkgver` to its own `pkgver` plus the number of commits that touched the package's sources:
+  - `blinux-tools` counts `pkgbuilds/blinux-tools`, `tools/` and `packages/`.
+  - `blinux-config` counts its PKGBUILD folder and `config/`.
+  - `blinux-keyring` counts its PKGBUILD folder and `keys/`.
+  - `blinux-meta` counts only its PKGBUILD folder.
+
+  At `c36c088`, `blinux-tools` becomes `0.1.0.13`, `blinux-config` `0.1.0.1`, `blinux-meta` `0.1.0.3` and `blinux-keyring` `0.1.0.1`. The files in `pkgbuilds/` are unchanged.
+- **Uncommitted changes add the time**, for example `0.1.0.13.1764860000`. `vercmp` sorts that after `0.1.0.13` and before `0.1.0.14`.
+- **A shallow clone stops the build**, because it would count wrongly. `actions/checkout` fetches one commit by default, so the four workflow jobs that build packages (`ci` packages, `nightly` packages, `release` repo, `testing-repo`) now fetch the full history. A unit test checks every workflow job that runs `build-repo.sh`.
+- **Git doesn't write as root.** `git` runs with `--no-optional-locks`, so `git status` under sudo doesn't rewrite `.git/index` as root, and with `safe.directory` set so root may read your checkout.
+- **It can be turned off.** `SOURCE_VERSIONS=0` keeps the PKGBUILD's `pkgver`. It's also off outside a git checkout.
+
+Five unit tests use a small git repository of their own. They check the commit count, that an unrelated commit leaves the version alone, the timestamp's ordering, the shallow-clone stop, and the off switch. The tests that stage this repository's own packages set `SOURCE_VERSIONS=0`, because CI's unit job has a shallow clone.
+
+## Also
+
+- `docs/build-plan.md` and `docs/build-log.md` now say `broadcom-wl-dkms`, with a note on the decision that changed.
+- `make lint STRICT=1` passes. 111 of 111 unit tests pass as your user, and as root in a user namespace (`unshare --map-root-user --map-auto`).
+
+## Not done, and why
+
+- **Building the ISO, the smoke tests and the QEMU tests.** They need root, and sudo here asks for a password. They are steps 3 to 5 of the [next steps](next-steps.md).
+- **Pushing.** The four commits are local. Step 1 pushes them.
+- **The ISO's size.** From the package sizes in the sync databases, the offline cache is about 1.9 GiB, and it's already compressed, so it won't shrink further. The live system adds about 1.1 GiB of packages before squashfs. So the ISO will probably be around 3 GiB. That's over GitHub's 2 GiB limit per release file, and `release.yml` stops on purpose when the ISO is bigger. Which way to go is your decision: the options are in [repo-state.md](repo-state.md#decisions-waiting-on-you).
+
+## Commits
+
+| Commit | What |
+| --- | --- |
+| `946ade0` | ISO and installer: Arch dropped broadcom-wl |
+| `2a65244` | make test-iso, test-a11y: stop when there is no ISO |
+| `c36c088` | build-repo.sh: version Blinux's own packages from git history |
+| the docs commit after them | this log, [repo-state.md](repo-state.md), the next steps rewritten, and the broadcom notes |

@@ -224,7 +224,7 @@ For choices 2 and 3, the installer also:
 - adds the `nvidia` modules to `mkinitcpio.conf` and rebuilds the initramfs,
 - installs a pacman hook so that kernel updates rebuild the initramfs.
 
-Other non-free firmware (e.g. `broadcom-wl` for some Wi-Fi cards) is handled the same way: detect it, explain it, ask. To switch drivers after install, run `blinux-drivers` (a small helper using the same logic), so nobody has to reinstall to add CUDA.
+Other non-free firmware (e.g. `broadcom-wl-dkms` for some Wi-Fi cards) is handled the same way: detect it, explain it, ask. To switch drivers after install, run `blinux-drivers` (a small helper using the same logic), so nobody has to reinstall to add CUDA.
 
 ### 8. `blinux-config` meta package
 
