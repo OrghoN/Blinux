@@ -281,3 +281,85 @@ build_fake() {
     [ "$status" -ne 0 ]
     ! grep -q '^makechrootpkg' "$STUB_LOG"
 }
+
+# An AUR package base, fakeaur, served from a local git repository through
+# AUR_URL, pinned in the fake tree's aur.lock. Patches go in
+# $T/packages/aur-patches/fakeaur/.
+fake_aur() {
+    fake_tree
+    local aur="$BATS_TEST_TMPDIR/aur/fakeaur.git"
+    mkdir -p "$aur"
+    git -C "$aur" init -q
+    printf 'pkgname=fakeaur\npkgver=1\npkgrel=1\nbuild() {\n  make\n}\n' >"$aur/PKGBUILD"
+    printf 'pkgbase = fakeaur\n\npkgname = fakeaur\n' >"$aur/.SRCINFO"
+    git -C "$aur" add -A
+    git -C "$aur" -c user.name=t -c user.email=t@t commit -qm pin
+    echo "fakeaur 1-1 $(git -C "$aur" rev-parse HEAD)" >"$T/packages/aur.lock"
+    export AUR_URL="$BATS_TEST_TMPDIR/aur"
+    export MAKEPKG_LIST="$BUILD_DIR/aur/fakeaur/fakeaur-1-1-x86_64.pkg.tar.zst"
+    # makechrootpkg records the PKGBUILD it was given.
+    cat >"$STUBS/makechrootpkg" <<'EOF'
+#!/bin/sh
+echo "makechrootpkg $*" >>"$STUB_LOG"
+cp PKGBUILD "$BATS_TEST_TMPDIR/built-PKGBUILD"
+: >"$MAKEPKG_LIST"
+EOF
+    chmod +x "$STUBS/makechrootpkg"
+    mkdir -p "$T/packages/aur-patches/fakeaur"
+}
+
+add_patch() {
+    cat >"$T/packages/aur-patches/fakeaur/$1" <<'EOF'
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -2,5 +2,5 @@
+ pkgver=1
+ pkgrel=1
+ build() {
+-  make
++  make BLINUX_PATCHED=1
+ }
+EOF
+}
+
+build_aur() {
+    run "$T/scripts/build-repo.sh" --only fakeaur
+}
+
+@test "an AUR package's patch from packages/aur-patches is applied before the build" {
+    fake_aur
+    add_patch 0001-test.patch
+    build_aur
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Patching fakeaur with 0001-test.patch"* ]]
+    grep -q 'make BLINUX_PATCHED=1' "$BATS_TEST_TMPDIR/built-PKGBUILD"
+}
+
+@test "a second run applies the patch again, on a fresh checkout" {
+    fake_aur
+    add_patch 0001-test.patch
+    build_aur
+    [ "$status" -eq 0 ]
+    rm -rf "$REPO_DIR"
+    build_aur
+    [ "$status" -eq 0 ]
+    [ "$(grep -c 'BLINUX_PATCHED' "$BATS_TEST_TMPDIR/built-PKGBUILD")" -eq 1 ]
+}
+
+@test "a patch that no longer applies stops the build" {
+    fake_aur
+    add_patch 0001-test.patch
+    sed -i 's/^-  make$/-  ninja/' "$T/packages/aur-patches/fakeaur/0001-test.patch"
+    build_aur
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"0001-test.patch no longer applies to fakeaur"* ]]
+    ! grep -q '^makechrootpkg' "$STUB_LOG"
+}
+
+@test "an AUR package without patches is built as pinned" {
+    fake_aur
+    build_aur
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"Patching"* ]]
+    grep -qx '  make' "$BATS_TEST_TMPDIR/built-PKGBUILD"
+}

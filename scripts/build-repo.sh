@@ -22,6 +22,7 @@
 #   GPGKEY       if set, sign every package and the database with this key
 #   BUILD_USER   unprivileged user for builds when running as root (default: builder,
 #                or $SUDO_USER when run through sudo)
+#   AUR_URL      where AUR package bases are cloned from (default: https://aur.archlinux.org)
 #   PGP_KEYSERVER  where to fetch source signing keys that a package doesn't ship
 #                (default: hkps://keyserver.ubuntu.com)
 set -euo pipefail
@@ -31,6 +32,7 @@ REPO_DIR="${REPO_DIR:-$ROOT/repo/x86_64}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 CHROOT_DIR="$BUILD_DIR/chroot"
 REPO_NAME=blinux
+AUR_URL="${AUR_URL:-https://aur.archlinux.org}"
 PGP_KEYSERVER="${PGP_KEYSERVER:-hkps://keyserver.ubuntu.com}"
 MODE=chroot
 FORCE=0
@@ -179,14 +181,23 @@ stage_local() {
 }
 
 stage_aur() {
-    # Clone an AUR package base at its pinned commit.
-    local base="$1" commit="$2" dest="$BUILD_DIR/aur/$1"
+    # Clone an AUR package base at its pinned commit, then apply Blinux's own
+    # patches for it, packages/aur-patches/<pkgbase>/*.patch, in name order.
+    # Prints the directory; everything else goes to stderr.
+    local base="$1" commit="$2" dest="$BUILD_DIR/aur/$1" patch
     if [[ ! -d "$dest/.git" ]]; then
         rm -rf "$dest"
-        git clone -q "https://aur.archlinux.org/$base.git" "$dest"
+        git clone -q "$AUR_URL/$base.git" "$dest" >&2
     fi
-    git -C "$dest" fetch -q origin
-    git -C "$dest" checkout -q --detach "$commit"
+    git -C "$dest" fetch -q origin >&2
+    # -f drops the patches an earlier run applied, so they apply afresh.
+    git -C "$dest" checkout -q -f --detach "$commit" >&2
+    for patch in "$ROOT/packages/aur-patches/$base"/*.patch; do
+        [[ -f "$patch" ]] || continue
+        log "Patching $base with $(basename "$patch")" >&2
+        git -C "$dest" apply "$patch" >&2 ||
+            die "$(basename "$patch") no longer applies to $base at $commit: update or remove it"
+    done
     echo "$dest"
 }
 
@@ -293,17 +304,19 @@ main() {
     [[ "$MODE" == chroot ]] && ensure_chroot
 
     if [[ "$MODE" == chroot ]]; then
-        local base _version commit
+        local base _version commit dir
         while read -r base _version commit; do
             [[ -z "$base" || "$base" == \#* ]] && continue
             wanted "$base" || continue
-            build_dir "$(stage_aur "$base" "$commit")"
+            # Not build_dir "$(stage_aur ...)": set -e ignores a failure there.
+            dir="$(stage_aur "$base" "$commit")" || exit 1
+            build_dir "$dir"
         done <"$ROOT/packages/aur.lock"
     else
         log "nodeps mode: skipping AUR packages"
     fi
 
-    local pkg
+    local pkg dir
     while read -r pkg; do
         [[ -z "$pkg" || "$pkg" == \#* ]] && continue
         wanted "$pkg" || continue
@@ -315,7 +328,8 @@ main() {
             log "nodeps mode: skipping $pkg (has real build dependencies)"
             continue
         fi
-        build_dir "$(stage_local "$pkg")"
+        dir="$(stage_local "$pkg")" || exit 1
+        build_dir "$dir"
     done <"$ROOT/pkgbuilds/ORDER"
 
     log "Repository ready in $REPO_DIR"

@@ -74,6 +74,15 @@ print('ok')"
     [ "$status" -eq 1 ]
 }
 
+@test "every packages/aur-patches directory names a package pinned in aur.lock" {
+    local d
+    for d in "$REPO"/packages/aur-patches/*/; do
+        [ -d "$d" ] || continue
+        awk '{print $1}' "$REPO/packages/aur.lock" | grep -qx "$(basename "$d")" ||
+            { echo "no pinned package for $d"; return 1; }
+    done
+}
+
 @test "every script that is run directly is executable in git" {
     # scripts/build-iso.sh was committed as 644, so "sudo scripts/build-iso.sh"
     # (make iso, and CI's iso job) failed with "command not found".

@@ -1,0 +1,26 @@
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -29,6 +29,15 @@
+ prepare() {
+   cd "${_pkgname}-${pkgver}"
+   patch -p1 -i ../0001-HepMC3ViewerFrame.cc-fix-build-with-recent-Graphviz.patch
++
++  # Blinux: ROOT 6.42's CMake config links ROOT::RIO to uring::uring but never
++  # defines that target, so find_package(ROOT) fails. Define it, after
++  # project() and before find_package(ROOT), through CMAKE_PROJECT_INCLUDE.
++  printf '%s\n' \
++    'if(NOT TARGET uring::uring)' \
++    '  add_library(uring::uring INTERFACE IMPORTED)' \
++    '  set_property(TARGET uring::uring PROPERTY INTERFACE_LINK_LIBRARIES uring)' \
++    'endif()' >"$srcdir/uring-target.cmake"
+ }
+ 
+ build() {
+@@ -46,6 +55,7 @@
+     -D HEPMC3_ENABLE_PROTOBUFIO=ON
+     -D USE_INTERFACE_FROM_PYTHIA8=ON
+     -D PYTHIA8_XMLDOC_DIR=/usr/share/pythia8/xmldoc
++    -D CMAKE_PROJECT_INCLUDE="$srcdir/uring-target.cmake"
+     -S $_pkgname-$pkgver
+     -W no-dev
+   )
