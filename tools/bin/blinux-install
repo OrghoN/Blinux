@@ -32,10 +32,22 @@ LOG_FILE="${LOG_FILE:-/var/log/blinux-install.log}"
 
 while (($#)); do
     case "$1" in
-        --config) CONFIG_FILE="$2"; shift 2 ;;
-        --save-config) SAVE_CONFIG="$2"; shift 2 ;;
-        --dry-run) DRY_RUN=1; shift ;;
-        -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+        --config)
+            CONFIG_FILE="$2"
+            shift 2
+            ;;
+        --save-config)
+            SAVE_CONFIG="$2"
+            shift 2
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+            exit 0
+            ;;
         *) die "unknown argument: $1 (try --help)" ;;
     esac
 done

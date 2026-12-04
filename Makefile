@@ -10,6 +10,7 @@
 #   make ci          what every pull request runs: lint + unit
 #   make meta        regenerate pkgbuilds/blinux-meta/PKGBUILD from packages/*.txt
 #   make lock        re-resolve and re-pin AUR packages in packages/aur.lock
+#   make fmt         format the shell scripts (shfmt) and fix what markdownlint can
 #
 # Set STRICT=1 (CI does) to fail when an optional lint tool is missing.
 
@@ -31,7 +32,7 @@ SHELL_FILES := $(shell git ls-files 'scripts/*.sh' 'tools/bin/*' 'tools/lib/*.sh
 	'tests/static/*.sh' 'tests/packages/*.sh' 'config/usr/lib/blinux/*.sh' 2>/dev/null)
 
 .PHONY: help lint lint-shell lint-lists lint-configs lint-meta lint-docs unit \
-	repo packages packages-tests iso test-iso test-a11y test ci meta lock clean
+	repo packages packages-tests iso test-iso test-a11y test ci meta lock fmt clean
 
 help:
 	@sed -n '2,/^$$/p' Makefile | sed 's/^# \{0,1\}//'
@@ -98,6 +99,12 @@ meta:
 
 lock:
 	scripts/aur-lock.sh
+
+# shfmt reads [a-b]= in an array literal as arithmetic and rewrites it as
+# [a - b]=, so quote such keys: ["a-b"]=.
+fmt:
+	shfmt -w -i 4 -ci $(SHELL_FILES)
+	@$(call optional_tool,markdownlint-cli2,markdownlint-cli2 --fix README.md 'docs/**/*.md' || true)
 
 clean:
 	rm -rf build out

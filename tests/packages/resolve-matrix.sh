@@ -41,7 +41,11 @@ for graphics in open nvidia nvidia-cuda; do
         for ((i = 0; i < ${#STACKS[@]}; i++)); do
             ((mask & (1 << i))) && stacks+=("${STACKS[i]}")
         done
-        mapfile -t pkgs < <(echo blinux-base; read_list "$(list_file drivers-open)"; network_packages "$graphics" "${stacks[@]}")
+        mapfile -t pkgs < <(
+            echo blinux-base
+            read_list "$(list_file drivers-open)"
+            network_packages "$graphics" "${stacks[@]}"
+        )
         checks=$((checks + 1))
         if ! pacman -Sp --print-format '%n' --config "$conf" --dbpath "$work/db" "${pkgs[@]}" >"$work/out" 2>&1; then
             failed=$((failed + 1))

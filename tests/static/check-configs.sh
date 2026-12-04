@@ -12,11 +12,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 fail=0
-err() { echo "FAIL: $*" >&2; fail=1; }
+err() {
+    echo "FAIL: $*" >&2
+    fail=1
+}
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-need() { command -v "$1" >/dev/null || { echo "skip: $1 not installed" >&2; return 1; }; }
+need() { command -v "$1" >/dev/null || {
+    echo "skip: $1 not installed" >&2
+    return 1
+}; }
 
 # --- dconf
 if need dconf; then
@@ -42,7 +48,10 @@ if need emacs; then
     while read -r f; do
         cp "$f" "$tmp/"
         emacs --batch -Q -f batch-byte-compile "$tmp/$(basename "$f")" 2>"$tmp/elc.log" ||
-            { err "$f does not byte-compile"; cat "$tmp/elc.log" >&2; }
+            {
+                err "$f does not byte-compile"
+                cat "$tmp/elc.log" >&2
+            }
     done < <(git ls-files '*.el')
 fi
 

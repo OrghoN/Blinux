@@ -23,7 +23,7 @@ declare -A DESC=(
     [docs]="Blinux optional stack: TeX Live, pandoc and braille translation"
     [hep]="Blinux optional stack: high energy physics (ROOT, Geant4, Pythia8, FastJet, scikit-hep)"
     [ml]="Blinux optional stack: machine learning on the CPU (PyTorch, scikit-learn, Jupyter)"
-    [ml-cuda]="Blinux optional stack: machine learning with CUDA (python-pytorch-cuda)"
+    ["ml-cuda"]="Blinux optional stack: machine learning with CUDA (python-pytorch-cuda)"
 )
 STACKS=(base aster docs hep ml ml-cuda)
 
@@ -32,7 +32,10 @@ deps_for() {
     sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$ROOT/packages/$1.txt" |
         while read -r name; do
             if [[ "$name" == @* ]]; then
-                pacman -Sgq "${name#@}" || { echo "unknown group: $name" >&2; exit 1; }
+                pacman -Sgq "${name#@}" || {
+                    echo "unknown group: $name" >&2
+                    exit 1
+                }
             else
                 echo "$name"
             fi

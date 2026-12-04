@@ -186,6 +186,8 @@ make ci
 - `make test-a11y`: checks Orca, AT-SPI and Emacspeak inside the installed desktop.
 - `make ci`: what every pull request runs, lint and unit.
 
+Before committing, `make fmt` formats the shell scripts with shfmt and fixes what markdownlint can fix by itself. In shell scripts, quote associative array keys that contain `-`, as in `["ml-cuda"]=`: shfmt otherwise reads the key as arithmetic and rewrites it as `ml - cuda`.
+
 When a QEMU test fails, its serial log, recorded audio and screenshots are in `tests/integration/artifacts/`, and CI keeps the same files as a downloadable artifact. Before each release, the manual checklist in `tests/manual/release-checklist.md` is worked through with the screen off.
 
 ## Releases and package repositories

@@ -21,7 +21,10 @@ source "$lib/common.sh"
 
 YES=0
 [[ "${1:-}" == --yes ]] && YES=1
-[[ "${1:-}" == -h || "${1:-}" == --help ]] && { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0; }
+[[ "${1:-}" == -h || "${1:-}" == --help ]] && {
+    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit 0
+}
 [[ $EUID -ne 0 ]] || die "Run this as your normal user, not as root. It uses sudo to install."
 
 recipes="${BLINUX_RECIPES:-$(dirname "$BLINUX_SCHEMA")/local-pkgbuilds}"
@@ -30,7 +33,7 @@ recipes="${BLINUX_RECIPES:-$(dirname "$BLINUX_SCHEMA")/local-pkgbuilds}"
 say "AsTeR speaks with Software DECtalk."
 say "DECtalk is proprietary software. Its licence says it may be used and copied only with a licence from Fonix."
 say "Blinux does not distribute it. This will download its source code and build it on this computer."
-if ((!YES)) && ! ask_yes_no "Continue only if you are entitled to use DECtalk. Continue?" no; then
+if ((! YES)) && ! ask_yes_no "Continue only if you are entitled to use DECtalk. Continue?" no; then
     say "Nothing was changed. AsTeR is installed, but has no DECtalk voice."
     exit 0
 fi

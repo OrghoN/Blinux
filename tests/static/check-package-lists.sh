@@ -13,7 +13,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 fail=0
-err() { echo "FAIL: $*" >&2; fail=1; }
+err() {
+    echo "FAIL: $*" >&2
+    fail=1
+}
 
 names() { sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$@"; }
 LISTS=(packages/base.txt packages/aster.txt packages/docs.txt packages/hep.txt packages/ml.txt
@@ -35,12 +38,14 @@ for f in packages/base.txt packages/iso.txt packages/drivers-open.txt profile/pa
     while read -r pkg; do
         case "$pkg" in
             nvidia* | cuda* | cudnn | python-pytorch-cuda)
-                err "$f: $pkg is proprietary; it may only be installed as an install-time choice" ;;
+                err "$f: $pkg is proprietary; it may only be installed as an install-time choice"
+                ;;
             broadcom-wl)
                 # The stock Arch ISO (releng) ships broadcom-wl so Broadcom Wi-Fi
                 # works on the live medium; it stays out of the installed base.
                 [[ "$f" == profile/packages.x86_64 ]] ||
-                    err "$f: broadcom-wl is non-free; only the installer may add it" ;;
+                    err "$f: broadcom-wl is non-free; only the installer may add it"
+                ;;
         esac
     done < <(names "$f")
 done

@@ -12,7 +12,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 README="${1:-README.md}"
 fail=0
-err() { echo "FAIL: $README: $*" >&2; fail=1; }
+err() {
+    echo "FAIL: $README: $*" >&2
+    fail=1
+}
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 

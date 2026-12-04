@@ -29,14 +29,26 @@ OFFLINE=1
 
 while (($#)); do
     case "$1" in
-        --no-offline-cache) OFFLINE=0; shift ;;
-        -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
-        *) echo "unknown argument: $1" >&2; exit 2 ;;
+        --no-offline-cache)
+            OFFLINE=0
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "unknown argument: $1" >&2
+            exit 2
+            ;;
     esac
 done
 
 log() { printf '==> %s\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+die() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
 
 [[ $EUID -eq 0 ]] || die "mkarchiso needs root: run with sudo"
 command -v mkarchiso >/dev/null || die "install archiso: pacman -S archiso"

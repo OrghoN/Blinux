@@ -37,16 +37,38 @@ usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
 
 while (($#)); do
     case "$1" in
-        --mode) MODE="$2"; shift 2 ;;
-        --only) shift; while (($#)) && [[ "$1" != --* ]]; do ONLY+=("$1"); shift; done ;;
-        --force) FORCE=1; shift ;;
-        -h | --help) usage; exit 0 ;;
-        *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+        --mode)
+            MODE="$2"
+            shift 2
+            ;;
+        --only)
+            shift
+            while (($#)) && [[ "$1" != --* ]]; do
+                ONLY+=("$1")
+                shift
+            done
+            ;;
+        --force)
+            FORCE=1
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "unknown argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
     esac
 done
 
 log() { printf '==> %s\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+die() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
 
 wanted() {
     # True if PKG should be built given --only.

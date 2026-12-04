@@ -11,8 +11,14 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_DIR="$(realpath "${REPO_DIR:-$ROOT_DIR/repo/x86_64}")"
-[[ $EUID -eq 0 ]] || { echo "needs root (pacstrap)" >&2; exit 1; }
-command -v pacstrap >/dev/null || { echo "install arch-install-scripts" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    echo "needs root (pacstrap)" >&2
+    exit 1
+}
+command -v pacstrap >/dev/null || {
+    echo "install arch-install-scripts" >&2
+    exit 1
+}
 
 work="$(mktemp -d)"
 trap 'umount -R "$work"/root-* 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -24,10 +30,10 @@ printf '\n[blinux]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$REPO_D
 # shellcheck disable=SC2016
 declare -A CHECK=(
     [yay]='useradd -m smoke && runuser -u smoke -- yay --version'
-    [blinux-tools]='blinux-install --help >/dev/null &&
+    ["blinux-tools"]='blinux-install --help >/dev/null &&
         blinux-install --dry-run --config /usr/share/blinux/smoke.json | grep -q "Installation complete" &&
         blinux-drivers --status'
-    [blinux-config]='test -f /etc/dconf/db/local && test -f /etc/dconf/db/gdm &&
+    ["blinux-config"]='test -f /etc/dconf/db/local && test -f /etc/dconf/db/gdm &&
         visudo -cf /etc/sudoers.d/10-blinux-wheel &&
         grep -q AudioOutputMethod /etc/speech-dispatcher/clients/00-blinux.conf'
     [emacspeak]='echo "load /opt/emacspeak/servers/native-espeak/tclespeak.so; exit" | tclsh &&
@@ -36,11 +42,11 @@ declare -A CHECK=(
             (load-file \"/opt/emacspeak/lisp/emacspeak-setup.el\")
             (unless (featurep (quote emacspeak)) (kill-emacs 1)))" &&
         (cd /opt/emacspeak/js/node && node -e "require(\"speech-rule-engine\"); require(\"mathjax\")")'
-    [aster-math]='test -x /opt/emacspeak/aster-math/lisp/lexer/lispify &&
+    ["aster-math"]='test -x /opt/emacspeak/aster-math/lisp/lexer/lispify &&
         printf "\$x^2\$" | /opt/emacspeak/aster-math/lisp/lexer/lispify | grep -q inline-math &&
         emacs --batch -Q -L /opt/emacspeak/aster-math/ui --eval "(locate-library \"aster\")"'
-    [blinux-hep]='root -b -q -e "gROOT->GetVersion()" && python -c "import ROOT"'
-    [blinux-ml]='python -c "import torch, sklearn, pandas; torch.zeros(1)"'
+    ["blinux-hep"]='root -b -q -e "gROOT->GetVersion()" && python -c "import ROOT"'
+    ["blinux-ml"]='python -c "import torch, sklearn, pandas; torch.zeros(1)"'
 )
 HEAVY=(blinux-hep blinux-ml)
 

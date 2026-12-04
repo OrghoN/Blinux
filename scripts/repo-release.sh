@@ -19,9 +19,15 @@ dir="${3:-$ROOT/repo/x86_64}"
 
 case "$tag" in
     repo | repo-testing) ;;
-    *) echo "refusing unknown repo tag: $tag" >&2; exit 2 ;;
+    *)
+        echo "refusing unknown repo tag: $tag" >&2
+        exit 2
+        ;;
 esac
-command -v gh >/dev/null || { echo "gh (GitHub CLI) is required" >&2; exit 1; }
+command -v gh >/dev/null || {
+    echo "gh (GitHub CLI) is required" >&2
+    exit 1
+}
 mkdir -p "$dir"
 
 case "$cmd" in
