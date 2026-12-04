@@ -4,6 +4,8 @@ Written on 2026-12-04, from `docs/make.log`. That log covers steps 3 and 4 of [n
 
 **Status:** plan steps 1 to 4 and step 6's commits are done; see [make-fixes-log.md](make-fixes-log.md). Step 5 needs sudo, so it is left for you, in step 4 of [next-steps.md](next-steps.md).
 
+**Correction to bug B:** the symptom is right, but the fix below is wrong. devtools' `arch-nspawn` reads every `file://` server in the chroot's `pacman.conf` as a path on the host, and bind-mounts it into the chroot. So `file:///srv/blinux-repo` fails inside the chroot as well ("Failed to clone /srv/blinux-repo"). The fix that went in points `[blinux]` at the host's `repo/x86_64` and doesn't copy the repository at all. See commit `1d75aaa` in the fixes log. Running the fixes in CI also turned up five more problems that this note doesn't cover; they're in the fixes log too.
+
 ## Summary
 
 | Step | Command | Result |

@@ -2,7 +2,7 @@
 
 Written on 2026-12-04, after the last commit, `5382a25`. Everything in the plan is written and pushed to `origin/main`. Nothing that needs root, KVM or GitHub settings has run yet. This is the order to do that in. It follows the open items in [build-log.md](build-log.md#open-items).
 
-**Update, later on 2026-12-04:** steps 1 to 3 have run. Step 3 and the start of step 4 failed. [make-failures.md](make-failures.md) says why, and [make-fixes-log.md](make-fixes-log.md) records the fixes. `make lint STRICT=1` and `make unit` now pass. Step 4 needs the chroot that the failed run left behind to be removed first, as below.
+**Update, later on 2026-12-04:** steps 1 to 3 have run. Step 3 and the start of step 4 failed. [make-failures.md](make-failures.md) says why, and [make-fixes-log.md](make-fixes-log.md) records the fixes, including five more problems found by running them in CI. `make lint STRICT=1` and `make unit` now pass, locally and in CI. Step 4 needs the chroot that the failed run left behind to be removed first, as below.
 
 Every command here is also in [next-steps.sh](next-steps.sh), one per line, in the same order, so you can copy them one at a time. Don't run that file as a whole: some steps need you to check the result before going on. Run every command from the top of the repository.
 
@@ -22,7 +22,7 @@ If `markdownlint-cli2` or `lychee` isn't in the official repositories, install i
 
 ## 2. See whether CI has run on main
 
-Pushing `main` started `ci.yml`. Until commit `2893036`, its `lint` and `unit` jobs failed on every push, so `packages` and the later jobs never ran. See [make-fixes-log.md](make-fixes-log.md). List its runs, and if the last one failed, print only the failed steps' logs. `nightly.yml` and `testing-repo.yml` may also have run, and the testing one fails until step 6 is done.
+Pushing `main` started `ci.yml`. Until commit `2893036`, its `lint` and `unit` jobs failed on every push, so `packages` and the later jobs never ran. Since then, the `packages` job has got further with each fix. See the CI status in [make-fixes-log.md](make-fixes-log.md#ci-status-at-the-time-of-writing). If a run failed at its first step, seeding from `repo-testing`, rerun it: that step depends on GitHub's API, which was returning errors at the time. List its runs, and if the last one failed, print only the failed steps' logs. `nightly.yml` and `testing-repo.yml` may also have run, and the testing one fails until step 6 is done.
 
 ```sh
 gh run list --limit 10
@@ -31,7 +31,7 @@ gh run view --log-failed
 
 ## 3. Run the fast checks locally, with every tool present
 
-`STRICT=1` makes lint fail when a tool is missing, the way CI does. Both pass as of commit `2893036`: lint with every tool, and 79 of 79 unit tests. CI runs the unit tests as root, so to check that locally without sudo, run them in a user namespace: `unshare --map-root-user --map-auto bats -r tests/unit`.
+`STRICT=1` makes lint fail when a tool is missing, the way CI does. Both pass as of commit `b5c70dc`: lint with every tool, and 92 of 92 unit tests. CI runs the unit tests as root, so to check that locally without sudo, run them in a user namespace: `unshare --map-root-user --map-auto bats -r tests/unit`.
 
 ```sh
 make lint STRICT=1
@@ -42,7 +42,7 @@ If lint fails on formatting after you change a script or a doc, `make fmt` fixes
 
 ## 4. Build the packages and the ISO locally
 
-This is the part that has never run to the end. The first `make packages` stopped before it built anything, because the clean chroot was never created. `scripts/build-repo.sh` is fixed, and would now remove the half-made chroot itself. Delete it by hand once anyway, along with the config file the old script wrote, so the run starts clean. Both belong to root.
+This is the part that has never run to the end. The first `make packages` stopped before it built anything, because the clean chroot was never created. `scripts/build-repo.sh` is fixed, and would now remove the half-made chroot itself. Before building a package, it also imports the PGP keys its sources are signed with (only auctex has one) into your keyring, from keyserver.ubuntu.com. Delete it by hand once anyway, along with the config file the old script wrote, so the run starts clean. Both belong to root.
 
 Write the output with `tee`, not `tee -a`, so each run gets a fresh log. Expect more fixes after the chroot: the AUR builds, geant4 (it takes hours, so use `tmux`), the offline cache and `mkarchiso`. To try the chroot quickly, rebuild only the two small packages first. `--force` is needed because the earlier `nodeps` builds already put them in `repo/x86_64`, and the script would otherwise skip them.
 
@@ -55,7 +55,7 @@ make iso 2>&1 | tee docs/make-iso.log
 ls -lh out/
 ```
 
-The `grep` should show the `[blinux]` section once, with `Server = file:///srv/blinux-repo`. Then check the ISO size. If it's over 2 GiB, trim `packages/base.txt` or plan to host the ISO outside GitHub Releases, which limits each file to 2 GiB.
+The `grep` should show the `[blinux]` section once, with `Server = file://` followed by the absolute path of this repository's `repo/x86_64`. devtools bind-mounts that folder into the chroot. Then check the ISO size. If it's over 2 GiB, trim `packages/base.txt` or plan to host the ISO outside GitHub Releases, which limits each file to 2 GiB.
 
 ## 5. Run the QEMU tests locally
 

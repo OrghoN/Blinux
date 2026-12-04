@@ -14,6 +14,7 @@ python -m venv .venv
 # ---- 2. See whether CI has run on main
 gh run list --limit 10
 gh run view --log-failed
+gh run rerun --failed  # only if a run failed at its first step, seeding from repo-testing
 
 # ---- 3. Run the fast checks locally, with every tool present
 make lint STRICT=1
