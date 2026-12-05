@@ -49,3 +49,18 @@ def test_write_file(shell, tmp_path):
     content = 'line "one" $HOME `x`\nBLINUX_EOF\n\'quoted\'\n'
     shell.write_file(str(tmp_path / "sub" / "f.txt"), content)
     assert (tmp_path / "sub" / "f.txt").read_text() == content
+
+
+def test_write_file_long_and_binary(shell, tmp_path):
+    content = bytes(range(256)) * 40  # several 2048-character chunks
+    shell.write_file(str(tmp_path / "bin"), content)
+    assert (tmp_path / "bin").read_bytes() == content
+
+
+def test_control_sequences_are_dropped(shell):
+    assert shell.sh(r"printf 'wayland\033[m\n\033[K'") == "wayland"
+
+
+def test_systemd_context_markers_are_dropped(shell):
+    marker = r"\033]3008;start=1;user=t;type=session\033\\"
+    assert shell.sh(rf"printf '{marker}absent\033]3008;end=1\007\n'") == "absent"

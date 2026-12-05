@@ -7,6 +7,7 @@ import base64
 import glob
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -25,6 +26,10 @@ OVMF_CANDIDATES = [
 ]
 
 PROMPT = "BLINUX-TEST# "
+# Terminal control sequences: CSI (colours, cursor moves, line erases), and
+# OSC and DCS strings, such as the "ESC ] 3008;..." context markers systemd
+# prints around sudo and logins.
+CSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 
 def find_ovmf() -> tuple[str, str]:
@@ -214,15 +219,19 @@ class VM:
 
         zsh's line editor and bash's readline echo what is typed even after
         `stty -echo`, so the prompt is written split in two quoted halves:
-        the echo of this line must not match PROMPT, only the prompt itself."""
+        the echo of this line must not match PROMPT, only the prompt itself.
+        The serial console is a terminal, so systemd's tools would page and
+        colour their output: both are turned off."""
         head, tail = PROMPT[:3], PROMPT[3:]
-        self.proc.sendline(f"PS1='{head}''{tail}'; PROMPT=\"$PS1\"; unset RPROMPT; stty -echo cols 250")
+        self.proc.sendline(f"PS1='{head}''{tail}'; PROMPT=\"$PS1\"; unset RPROMPT; stty -echo cols 250; "
+                           "export SYSTEMD_PAGER=cat PAGER=cat SYSTEMD_COLORS=0 NO_COLOR=1")
         self.expect(PROMPT)
 
     def sh(self, command: str, timeout: int = 120, check: bool = True) -> str:
         """Run a shell command on the serial console; return its output.
 
-        The output is what the command printed between two markers. Each
+        The output is what the command printed between two markers, without
+        terminal control sequences (sudo drops the variables that turn them off). Each
         marker is typed with '' inside it, so the echo of the typed line
         never matches. A command of several lines (a heredoc, say) is sent
         base64-encoded and run with eval, because the end marker would
@@ -235,7 +244,7 @@ class VM:
         self.proc.sendline(f"echo __BEGIN_''{token}__; {command}; echo __RC_''{token}__$?")
         self.proc.expect(rf"__BEGIN_{token}__\r*\n", timeout=60)
         self.proc.expect(rf"__RC_{token}__(\d+)", timeout=timeout)
-        out = self.proc.before.decode(errors="replace").replace("\r", "")
+        out = CSI.sub("", self.proc.before.decode(errors="replace")).replace("\r", "")
         rc = int(self.proc.match.group(1))
         # After `systemctl poweroff` the guest may go before printing a prompt.
         self.proc.expect([PROMPT, pexpect.EOF], timeout=30)
@@ -243,10 +252,16 @@ class VM:
             raise AssertionError(f"`{shown}` exited {rc}:\n{out}")
         return out.strip()
 
-    def write_file(self, path: str, content: str) -> None:
-        self.sh(f"mkdir -p {shlex.quote(os.path.dirname(path))}")
-        encoded = base64.b64encode(content.encode()).decode()
-        self.sh(f"printf %s {encoded} | base64 -d > {shlex.quote(path)}")
+    def write_file(self, path: str, content: str | bytes) -> None:
+        """Write CONTENT to PATH in the guest: base64, in lines short enough
+        for the line editor and the serial port."""
+        data = content.encode() if isinstance(content, str) else content
+        encoded = base64.b64encode(data).decode()
+        q, tmp = shlex.quote(path), shlex.quote(path + ".b64")
+        self.sh(f"mkdir -p {shlex.quote(os.path.dirname(path))} && : > {tmp}")
+        for i in range(0, len(encoded), 2048):
+            self.sh(f"printf %s {encoded[i:i + 2048]} >> {tmp}")
+        self.sh(f"base64 -d {tmp} > {q} && rm {tmp}")
 
 
 def make_disk(path: str, size: str = "40G") -> str:

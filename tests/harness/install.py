@@ -2,12 +2,33 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import tarfile
 
 from .vm import VM, make_disk
 
 TEST_PASSWORD = "blinux-test"
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def overlay_tools(vm: VM) -> None:
+    """Put this checkout's installer over the ISO's copy in the live system,
+    where blinux-tools installs it. Only with BLINUX_TEST_OVERLAY=1: it tests
+    an installer change against an existing ISO, without rebuilding it. The
+    installed system still gets the blinux-tools package on the ISO."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for d, dest, suffix in (("tools/bin", "usr/bin", ""), ("tools/lib", "usr/lib/blinux", ".sh"),
+                                ("packages", "usr/share/blinux/packages", ".txt")):
+            for f in sorted(os.listdir(os.path.join(REPO, d))):
+                if f.endswith(suffix):
+                    tar.add(os.path.join(REPO, d, f), arcname=f"{dest}/{f}")
+        tar.add(os.path.join(REPO, "tools/share/install-config.schema.json"),
+                arcname="usr/share/blinux/install-config.schema.json")
+    vm.write_file("/root/overlay.tar.gz", buf.getvalue())
+    vm.sh("tar -xzf /root/overlay.tar.gz -C / --no-same-owner")
 
 
 def install_case(name: str, case: dict, iso: str, live_kernel, artifacts: str,
@@ -21,10 +42,16 @@ def install_case(name: str, case: dict, iso: str, live_kernel, artifacts: str,
     with VM(f"{name}-install", artifacts, firmware=case.get("firmware", "uefi"),
             network=online, disk=disk, iso=iso, kernel=live_kernel) as vm:
         vm.login("root", timeout=600)
+        if os.environ.get("BLINUX_TEST_OVERLAY") == "1":
+            overlay_tools(vm)
         vm.write_file("/root/case.json", json.dumps(case, indent=2))
+        # Success is judged by the installer's last line: tee's exit status hides its own.
         out = vm.sh("blinux-install --config /root/case.json 2>&1 | tee /root/install.out",
-                    timeout=3 * 3600)
-        assert "Installation complete." in out, out[-2000:]
+                    timeout=3 * 3600, check=False)
+        if "Installation complete." not in out:
+            log = vm.sh("tail -n 60 /var/log/blinux-install.log", check=False)
+            raise AssertionError(f"the install failed:\n{out[-2000:]}\n"
+                                 f"--- last 60 lines of /var/log/blinux-install.log:\n{log}")
         prepare_first_boot(vm, case)
         vm.sh("systemctl poweroff", check=False, timeout=30)
     return disk
