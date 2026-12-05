@@ -170,12 +170,29 @@ EOF
     fi
 }
 
+# init_keyring: make sure this (the live) system's pacman keyring holds the
+# Arch keys. pacstrap checks every package's signature against the keyring of
+# the system it runs on: pacman's --root moves the database into the new
+# system, not GPGDir. On the live medium pacman-init.service fills that
+# keyring, but only after the clock is synced over the network
+# (time-sync.target), so an offline install found it empty and stopped with
+# "required key missing from keyring". The keys come from archlinux-keyring,
+# which is on the medium. The new system's keyring is pacstrap -K's job.
+init_keyring() {
+    if [[ "$DRY_RUN" != 1 ]] && pacman-key --list-keys 2>/dev/null | grep -q '^pub'; then
+        return 0
+    fi
+    quiet pacman-key --init
+    quiet pacman-key --populate
+}
+
 install_base() {
     step "installing the base system. This takes several minutes."
     local pkgs
     mapfile -t pkgs < <(base_targets)
     [[ -n "$MICROCODE_PKG" ]] && pkgs+=("$MICROCODE_PKG")
     mapfile -t -O "${#pkgs[@]}" pkgs < <(read_list "$(list_file drivers-open)")
+    init_keyring
     if [[ -d "$OFFLINE_REPO" ]]; then
         say "Using the packages on the install medium, so no network is needed."
         write_pacman_confs
@@ -311,7 +328,8 @@ configure_graphics() {
     if [[ "$graphics" != open && "${#SKIPPED_PACKAGES[@]}" -gt 0 ]]; then
         say "The NVIDIA driver wasn't installed, so the open source drivers stay in use."
         say "Run sudo blinux-drivers after connecting to a network to switch."
-        return 0
+        # Record that too: blinux-drivers and the first boot read this file.
+        graphics=open
     fi
     ROOT="$MNT" apply_graphics "$graphics"
     write_file /etc/blinux/graphics <<<"$graphics"
@@ -324,7 +342,7 @@ finish_system() {
     in_target systemctl enable gdm.service NetworkManager.service bluetooth.service
     if [[ "$(cfg .console_speech false)" == true ]]; then
         say "Turning on console speech."
-        runcmd blinux-console-speech enable --root "$MNT"
+        runcmd blinux-console-speech enable --root "$MNT" --user "$(cfg .username)"
     fi
     # Carry the live system's unmuted mixer levels over, so the first boot is never silent.
     if [[ "$DRY_RUN" != 1 ]]; then

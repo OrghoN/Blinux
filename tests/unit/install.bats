@@ -44,7 +44,7 @@ load helpers
 
 @test "console speech is only enabled when asked for" {
     install_dry_run "$FIXTURES/install/console-speech.json"
-    [[ "$output" == *"blinux-console-speech enable --root /mnt"* ]]
+    [[ "$output" == *"blinux-console-speech enable --root /mnt --user tester"* ]]
     install_dry_run "$FIXTURES/install/minimal.json"
     [[ "$output" != *blinux-console-speech* ]]
 }
@@ -178,4 +178,22 @@ load helpers
     [ "$output" = /var/log/blinux-install.log ]
     run env LOG_FILE=/tmp/x.log bash "$BATS_TEST_TMPDIR/bin/blinux-install"
     [ "$output" = /tmp/x.log ]
+}
+
+@test "the live system's keyring is filled from the install medium before pacstrap" {
+    install_dry_run "$FIXTURES/install/offline.json"
+    [ "$status" -eq 0 ]
+    init="$(grep -n 'pacman-key --init' <<<"$output" | cut -d: -f1)"
+    populate="$(grep -n 'pacman-key --populate' <<<"$output" | cut -d: -f1)"
+    pacstrap="$(grep -n 'pacstrap ' <<<"$output" | head -n 1 | cut -d: -f1)"
+    [ -n "$init" ] && [ -n "$populate" ] && [ -n "$pacstrap" ]
+    ((init < populate && populate < pacstrap))
+    [[ "$output" != *"--gpgdir"* ]]
+}
+
+@test "NVIDIA chosen with no network: the open drivers are set up and recorded" {
+    ONLINE=0 OFFLINE=1 install_dry_run "$FIXTURES/install/offline.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"the open source drivers stay in use"* ]]
+    [[ "$output" == *"write /mnt/etc/blinux/graphics"* ]]
 }
