@@ -13,6 +13,9 @@
 # /usr/share/blinux/install-config.schema.json.
 set -euo pipefail
 
+# Read before common.sh, which defaults LOG_FILE to /dev/null for the other tools.
+log_file="${LOG_FILE:-/var/log/blinux-install.log}"
+
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 if [[ -f "$here/../lib/common.sh" ]]; then lib="$here/../lib"; else lib=/usr/lib/blinux; fi
 # shellcheck source=tools/lib/common.sh
@@ -28,7 +31,7 @@ source "$lib/install.sh"
 
 CONFIG_FILE=""
 SAVE_CONFIG=""
-LOG_FILE="${LOG_FILE:-/var/log/blinux-install.log}"
+LOG_FILE="$log_file"
 
 while (($#)); do
     case "$1" in

@@ -8,6 +8,7 @@
 #     (audio and Wayland decisions); nvidia*, cuda* and cudnn never appear in
 #     base.txt, iso.txt or the live ISO list (proprietary only at install time)
 #   - the base stack always has the speech and audio essentials
+#   - everything in providers.txt is also in base.txt
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -21,7 +22,7 @@ err() {
 names() { sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$@"; }
 LISTS=(packages/base.txt packages/aster.txt packages/docs.txt packages/hep.txt packages/ml.txt
     packages/ml-cuda.txt packages/microcode.txt packages/drivers-open.txt
-    packages/drivers-nvidia.txt packages/cuda.txt packages/iso.txt packages/aur.txt)
+    packages/drivers-nvidia.txt packages/cuda.txt packages/iso.txt packages/aur.txt packages/providers.txt)
 
 # --- deny-list everywhere
 for f in "${LISTS[@]}" profile/packages.x86_64; do
@@ -55,6 +56,11 @@ for pkg in sof-firmware espeakup espeak-ng orca speech-dispatcher pulseaudio pip
     blinux-config blinux-tools; do
     grep -qxF "$pkg" <(names packages/base.txt) || err "packages/base.txt must include $pkg"
 done
+
+# --- providers.txt only puts base packages first; it adds none
+while read -r pkg; do
+    grep -qxF "$pkg" <(names packages/base.txt) || err "packages/providers.txt: $pkg is not in packages/base.txt"
+done < <(names packages/providers.txt)
 
 # --- no duplicates across stack lists
 dups="$(for f in packages/base.txt packages/aster.txt packages/docs.txt packages/hep.txt packages/ml.txt; do

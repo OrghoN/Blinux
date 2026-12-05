@@ -2,10 +2,13 @@
 # Layer 3: every installer choice must resolve (make packages-tests).
 #
 # For each graphics choice (open, nvidia, nvidia-cuda) and every subset of the
-# optional stacks, ask pacman (dry run, -Sp) to resolve blinux-base plus what
-# the installer would install. Catches conflicts and missing dependencies
-# without downloading anything. CUDA packages only get this check, since CI
-# has no GPU.
+# optional stacks, ask pacman (dry run, -Sp) to resolve the base system plus
+# what the installer would install, in the installer's order. Catches missing
+# dependencies without downloading anything. -Sp doesn't check conflicts, so
+# the resolved set is then checked for them: two packages where one conflicts
+# with the other's name or with something it provides. Versioned conflicts
+# (foo<2) are left to pacman. CUDA packages only get this check, since CI has
+# no GPU.
 #
 # Needs root (pacman -Sy into a scratch database) and a built repo in
 # repo/x86_64 (scripts/build-repo.sh).
@@ -48,6 +51,33 @@ EOF
 mkdir -p "$work/db"
 pacman -Sy --config "$conf" --dbpath "$work/db" >/dev/null
 
+# conflicts FILE: print "a conflicts with b" for each conflict between the
+# packages named in FILE, one per line.
+conflicts() {
+    # shellcheck disable=SC2046 # one package name per word
+    pacman -Si --config "$conf" --dbpath "$work/db" $(<"$1") | awk '
+        /^[A-Z]/ { field = $1 }                 # other lines continue the last field
+        /^Name / { name = $3; prov[name] = prov[name] " " name; next }
+        /^(Provides|Conflicts With) / { sub(/^[^:]*: */, "") }
+        field == "Provides" || field == "Conflicts" {
+            for (i = 1; i <= NF; i++) {
+                if ($i == "None") continue
+                if (field == "Provides") { split($i, p, /[<>=]/); prov[p[1]] = prov[p[1]] " " name }
+                else if ($i !~ /[<>=]/) conf[name] = conf[name] " " $i
+            }
+        }
+        /^[A-Z]/ && field != "Provides" && field != "Conflicts" { field = "" }
+        END {
+            for (n in conf) {
+                k = split(conf[n], c, " ")
+                for (i = 1; i <= k; i++) {
+                    m = split(prov[c[i]], who, " ")
+                    for (j = 1; j <= m; j++) if (who[j] != n) print n " conflicts with " who[j]
+                }
+            }
+        }' | sort -u
+}
+
 checks=0 failed=0
 for graphics in open nvidia nvidia-cuda; do
     for ((mask = 0; mask < 1 << ${#STACKS[@]}; mask++)); do
@@ -56,7 +86,7 @@ for graphics in open nvidia nvidia-cuda; do
             ((mask & (1 << i))) && stacks+=("${STACKS[i]}")
         done
         mapfile -t pkgs < <(
-            echo blinux-base
+            base_targets
             read_list "$(list_file drivers-open)"
             network_packages "$graphics" "${stacks[@]}"
         )
@@ -65,6 +95,10 @@ for graphics in open nvidia nvidia-cuda; do
             failed=$((failed + 1))
             echo "FAIL: graphics=$graphics stacks=[${stacks[*]}]" >&2
             grep -E '^(error|warning|:: )' "$work/out" | head -5 >&2
+        elif conflicts "$work/out" >"$work/conflicts" && [[ -s "$work/conflicts" ]]; then
+            failed=$((failed + 1))
+            echo "FAIL: graphics=$graphics stacks=[${stacks[*]}]: conflicting packages" >&2
+            head -5 "$work/conflicts" >&2
         fi
     done
 done

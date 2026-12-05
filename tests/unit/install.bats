@@ -66,12 +66,12 @@ load helpers
     mkdir -p "$OFFLINE_REPO"
     install_dry_run "$FIXTURES/install/minimal.json"
     [[ "$output" == *"Using the packages on the install medium"* ]]
-    [[ "$output" == *"pacstrap -C "*"-K /mnt blinux-base"* ]]
+    [[ "$output" == *"pacstrap -C "*"-K /mnt pulseaudio pipewire-media-session blinux-base"* ]]
 }
 
 @test "microcode follows the config" {
     install_dry_run "$FIXTURES/install/all-stacks.json"
-    [[ "$output" == *"pacstrap -K /mnt blinux-base intel-ucode"* ]]
+    [[ "$output" == *"pacstrap -K /mnt pulseaudio pipewire-media-session blinux-base intel-ucode"* ]]
     install_dry_run "$FIXTURES/install/nvidia-cuda.json"
     [[ "$output" == *"blinux-base amd-ucode"* ]]
     install_dry_run "$FIXTURES/install/minimal.json"
@@ -159,4 +159,23 @@ load helpers
     [[ "$output" != *"broadcom-wl "* ]]
     install_dry_run "$FIXTURES/install/minimal.json"
     [[ "$output" != *"broadcom"* ]]
+}
+
+@test "the base system names Blinux's sound packages before blinux-base" {
+    install_dry_run "$FIXTURES/install/minimal.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"pacstrap -K /mnt pulseaudio pipewire-media-session blinux-base"* ]]
+}
+
+@test "a real install logs to /var/log/blinux-install.log unless LOG_FILE is set" {
+    # Cut a copy of blinux-install off just after it sets LOG_FILE.
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    sed '/^LOG_FILE=/q' "$TOOLS/blinux-install" >"$BATS_TEST_TMPDIR/bin/blinux-install"
+    echo 'echo "$LOG_FILE"' >>"$BATS_TEST_TMPDIR/bin/blinux-install"
+    ln -s "$TOOLS/../lib" "$BATS_TEST_TMPDIR/lib"
+    run env -u LOG_FILE bash "$BATS_TEST_TMPDIR/bin/blinux-install"
+    [ "$status" -eq 0 ]
+    [ "$output" = /var/log/blinux-install.log ]
+    run env LOG_FILE=/tmp/x.log bash "$BATS_TEST_TMPDIR/bin/blinux-install"
+    [ "$output" = /tmp/x.log ]
 }

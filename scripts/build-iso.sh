@@ -78,7 +78,9 @@ if ((OFFLINE)); then
     log "Downloading the base stack into the offline cache"
     rm -rf "$offline" "$dbpath"
     mkdir -p "$offline" "$dbpath"
+    # providers.txt first, as the installer names them: see that file.
     mapfile -t base_pkgs < <(
+        read_list "$ROOT/packages/providers.txt"
         echo blinux-base
         read_list "$ROOT/packages/microcode.txt" "$ROOT/packages/drivers-open.txt"
     )

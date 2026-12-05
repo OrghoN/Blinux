@@ -38,6 +38,13 @@ stack_meta_packages() {
     done
 }
 
+# base_targets: what to name to install the base system, in order. The
+# packages in providers.txt come first; that file says why.
+base_targets() {
+    read_list "$(list_file providers)"
+    echo blinux-base
+}
+
 # validate_choices GRAPHICS STACK...: die on combinations that can't work.
 validate_choices() {
     local graphics="$1"

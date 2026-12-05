@@ -172,7 +172,8 @@ EOF
 
 install_base() {
     step "installing the base system. This takes several minutes."
-    local pkgs=(blinux-base)
+    local pkgs
+    mapfile -t pkgs < <(base_targets)
     [[ -n "$MICROCODE_PKG" ]] && pkgs+=("$MICROCODE_PKG")
     mapfile -t -O "${#pkgs[@]}" pkgs < <(read_list "$(list_file drivers-open)")
     if [[ -d "$OFFLINE_REPO" ]]; then

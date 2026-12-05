@@ -1,0 +1,13 @@
+# Installed as explicit targets ahead of blinux-base, by the installer and for
+# the ISO's offline cache. Every name here must also be in base.txt.
+#
+# Arch now has real packages named after virtual dependencies, each pulling in
+# Arch's default: pulse-native-provider -> pipewire-pulse, and
+# pipewire-session-manager -> wireplumber. pacman takes a package with the
+# dependency's exact name over one that only provides it, unless a provider is
+# already in the transaction. blinux-base resolves its dependencies depth
+# first, and gdm reaches those names long before blinux-base's own pulseaudio
+# and pipewire-media-session, so the install got both sound servers and
+# stopped on their conflict. Naming Blinux's choices first settles it.
+pulseaudio
+pipewire-media-session
