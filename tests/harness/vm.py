@@ -221,11 +221,20 @@ class VM:
         `stty -echo`, so the prompt is written split in two quoted halves:
         the echo of this line must not match PROMPT, only the prompt itself.
         The serial console is a terminal, so systemd's tools would page and
-        colour their output: both are turned off."""
+        colour their output: both are turned off.
+        A shell that is still starting (zsh with oh-my-zsh, on a first boot)
+        can drop the line, so it is sent again until the prompt appears."""
         head, tail = PROMPT[:3], PROMPT[3:]
-        self.proc.sendline(f"PS1='{head}''{tail}'; PROMPT=\"$PS1\"; unset RPROMPT; stty -echo cols 250; "
-                           "export SYSTEMD_PAGER=cat PAGER=cat SYSTEMD_COLORS=0 NO_COLOR=1")
-        self.expect(PROMPT)
+        line = (f"PS1='{head}''{tail}'; PROMPT=\"$PS1\"; unset RPROMPT; stty -echo cols 250; "
+                "export SYSTEMD_PAGER=cat PAGER=cat SYSTEMD_COLORS=0 NO_COLOR=1")
+        for attempt in range(6):
+            self.proc.sendline(line)
+            try:
+                self.expect(PROMPT, timeout=20)
+                return
+            except pexpect.TIMEOUT:
+                if attempt == 5:
+                    raise
 
     def sh(self, command: str, timeout: int = 120, check: bool = True) -> str:
         """Run a shell command on the serial console; return its output.

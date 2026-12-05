@@ -46,7 +46,9 @@ def test_first_boot(installed):
     assert vm.sh("systemctl is-active gdm.service") == "active"
     wait_for(vm, "pgrep -u gdm -x orca", "Orca never started at the GDM greeter")
     time.sleep(20)
-    assert audio.analyse(vm.wav).voiced_seconds > 1, "the GDM greeter is silent"
+    # The greeter says one thing, the selected user's name: about a second
+    # (0.85 to 1.1 s measured). The bar is the one the other speech checks use.
+    assert audio.analyse(vm.wav).voiced_seconds > 0.5, "the GDM greeter is silent"
 
     # --- phase 2: log the test user in (test-only autologin), so their
     # PulseAudio owns the sound card the way a real desktop login does
