@@ -64,3 +64,25 @@ def test_control_sequences_are_dropped(shell):
 def test_systemd_context_markers_are_dropped(shell):
     marker = r"\033]3008;start=1;user=t;type=session\033\\"
     assert shell.sh(rf"printf '{marker}absent\033]3008;end=1\007\n'") == "absent"
+
+
+@pytest.mark.parametrize("name,argv,hooks", [
+    ("zsh", ["-f", "-i"],
+     "precmd() { PROMPT='theme> ' }; p2() { PS1='theme2> '; RPROMPT=r }; precmd_functions+=(p2); "
+     "zle-line-init() { PROMPT='widget> ' }; zle -N zle-line-init"),
+    ("bash", ["--norc", "--noprofile", "-i"], "PROMPT_COMMAND='PS1=\"theme> \"'"),
+])
+def test_prompt_survives_a_theme_that_redraws_it(name, argv, hooks, tmp_path):
+    """powerlevel10k resets PROMPT before every prompt; the harness must win."""
+    if not shutil.which(name):
+        pytest.skip(f"{name} is not installed")
+    vm = VM("harness", str(tmp_path))
+    vm.proc = pexpect.spawn(name, argv, timeout=10, env={"TERM": "vt220", "PATH": "/usr/bin:/bin"},
+                            cwd=str(tmp_path))
+    vm.proc.sendline(hooks)
+    vm.set_prompt()
+    assert vm.sh("echo one") == "one"
+    assert vm.sh("echo two") == "two"
+    vm.proc.sendline("exit")
+    vm.proc.expect(pexpect.EOF)
+

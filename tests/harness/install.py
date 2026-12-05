@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
 import tarfile
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from .vm import VM, make_disk
 
@@ -31,6 +35,33 @@ def overlay_tools(vm: VM) -> None:
     vm.sh("tar -xzf /root/overlay.tar.gz -C / --no-same-owner")
 
 
+@contextlib.contextmanager
+def local_repo():
+    """With BLINUX_TEST_REPO=DIR (a built repo, such as repo/x86_64), serve DIR
+    to the VM and yield the installer's environment to use it as [blinux]: the
+    optional stacks then come from it, not from the GitHub release that only
+    exists once packages are signed. Without it, yield nothing."""
+    path = os.environ.get("BLINUX_TEST_REPO")
+    if not path:
+        yield ""
+        return
+    path = os.path.abspath(path)
+    if not os.path.isfile(os.path.join(path, "blinux.db")):
+        raise FileNotFoundError(f"BLINUX_TEST_REPO={path} has no blinux.db")
+
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    # 10.0.2.2 is the host as seen from QEMU's user-mode network.
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=path))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"BLINUX_SERVER=http://10.0.2.2:{server.server_address[1]} "
+    finally:
+        server.shutdown()
+
+
 def install_case(name: str, case: dict, iso: str, live_kernel, artifacts: str,
                  dotfiles_url: str | None = None) -> str:
     """Run blinux-install --config for CASE on a new disk; return the disk path."""
@@ -46,8 +77,9 @@ def install_case(name: str, case: dict, iso: str, live_kernel, artifacts: str,
             overlay_tools(vm)
         vm.write_file("/root/case.json", json.dumps(case, indent=2))
         # Success is judged by the installer's last line: tee's exit status hides its own.
-        out = vm.sh("blinux-install --config /root/case.json 2>&1 | tee /root/install.out",
-                    timeout=3 * 3600, check=False)
+        with local_repo() as env:
+            out = vm.sh(f"{env}blinux-install --config /root/case.json 2>&1 | tee /root/install.out",
+                        timeout=3 * 3600, check=False)
         if "Installation complete." not in out:
             log = vm.sh("tail -n 60 /var/log/blinux-install.log", check=False)
             raise AssertionError(f"the install failed:\n{out[-2000:]}\n"

@@ -223,9 +223,14 @@ class VM:
         The serial console is a terminal, so systemd's tools would page and
         colour their output: both are turned off.
         A shell that is still starting (zsh with oh-my-zsh, on a first boot)
-        can drop the line, so it is sent again until the prompt appears."""
+        can drop the line, so it is sent again until the prompt appears.
+        Themes that redraw the prompt before each command, such as
+        powerlevel10k (zsh's precmd hooks and line-editor widgets) or bash's
+        PROMPT_COMMAND, would put theirs back, so those hooks are removed."""
         head, tail = PROMPT[:3], PROMPT[3:]
-        line = (f"PS1='{head}''{tail}'; PROMPT=\"$PS1\"; unset RPROMPT; stty -echo cols 250; "
+        line = ("precmd_functions=(); unset -f precmd 2>/dev/null; unset PROMPT_COMMAND; "
+                "zle -D zle-line-init zle-line-finish zle-keymap-select 2>/dev/null; "
+                f"PS1='{head}''{tail}'; PROMPT=\"$PS1\"; unset RPROMPT; stty -echo cols 250; "
                 "export SYSTEMD_PAGER=cat PAGER=cat SYSTEMD_COLORS=0 NO_COLOR=1")
         for attempt in range(6):
             self.proc.sendline(line)
