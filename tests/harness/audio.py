@@ -5,12 +5,19 @@ QEMU is started with
     -device intel-hda -device hda-duplex,audiodev=snd0
 so every sample the guest plays lands in X.wav as 16 kHz mono 16-bit PCM,
 which is also what the speech-to-text model wants.
+
+QEMU writes the WAV header's two size fields only as it shuts down, if at all:
+QEMU 11 left them 0 in every recording of the first ISO test run, and the
+install tests read recordings while QEMU is still writing them. Python's wave
+module trusts those fields, so read_pcm reads the file itself and takes the
+data chunk to run to the end of the file.
 """
 
 from __future__ import annotations
 
 import array
 import math
+import struct
 import wave
 from dataclasses import dataclass
 
@@ -28,12 +35,34 @@ class Speech:
     duration: float
 
 
+def read_pcm(path: str) -> tuple[int, int, bytes]:
+    """(sample rate, channels, PCM bytes) of a 16-bit PCM WAV file. The data
+    chunk's size is used only when it is set and fits in the file."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        raise ValueError(f"{path}: not a WAV file")
+    pos, rate, channels = 12, None, None
+    while pos + 8 <= len(data):
+        chunk, size = data[pos : pos + 4], struct.unpack_from("<I", data, pos + 4)[0]
+        body = pos + 8
+        if chunk == b"fmt ":
+            fmt, channels, rate, _, _, bits = struct.unpack_from("<HHIIHH", data, body)
+            if fmt != 1 or bits != 16:
+                raise ValueError(f"{path}: expected 16-bit PCM, got format {fmt}, {bits} bits")
+        elif chunk == b"data":
+            if rate is None:
+                raise ValueError(f"{path}: data chunk before fmt chunk")
+            end = body + size if 0 < size <= len(data) - body else len(data)
+            pcm = data[body:end]
+            frame = 2 * channels
+            return rate, channels, pcm[: len(pcm) - len(pcm) % frame]
+        pos = body + size + (size & 1)
+    raise ValueError(f"{path}: no data chunk")
+
+
 def analyse(path: str, threshold: int = THRESHOLD) -> Speech:
-    with wave.open(path, "rb") as w:
-        if w.getsampwidth() != 2:
-            raise ValueError(f"{path}: expected 16-bit samples")
-        rate, channels = w.getframerate(), w.getnchannels()
-        frames = w.readframes(w.getnframes())
+    rate, channels, frames = read_pcm(path)
     samples = array.array("h", frames)
     if channels > 1:
         samples = samples[::channels]
@@ -60,17 +89,17 @@ def analyse(path: str, threshold: int = THRESHOLD) -> Speech:
 
 def tail(path: str, start_seconds: float, out_path: str) -> str:
     """Copy the part of PATH after START_SECONDS into OUT_PATH."""
-    with wave.open(path, "rb") as w:
-        rate = w.getframerate()
-        w.setpos(min(int(start_seconds * rate), w.getnframes()))
-        frames = w.readframes(w.getnframes())
-        params = w.getparams()
+    rate, channels, pcm = read_pcm(path)
+    frame = 2 * channels
+    start = min(int(start_seconds * rate) * frame, len(pcm))
     with wave.open(out_path, "wb") as o:
-        o.setparams(params)
-        o.writeframes(frames)
+        o.setnchannels(channels)
+        o.setsampwidth(2)
+        o.setframerate(rate)
+        o.writeframes(pcm[start:])
     return out_path
 
 
 def duration(path: str) -> float:
-    with wave.open(path, "rb") as w:
-        return w.getnframes() / w.getframerate()
+    rate, channels, pcm = read_pcm(path)
+    return len(pcm) / (2 * channels * rate)

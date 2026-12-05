@@ -5,6 +5,7 @@
 #   make repo        build the [blinux] package repo (needs sudo + devtools)
 #   make packages    build the repo, then package smoke tests (layer 3)
 #   make iso         build the ISO (needs sudo + archiso)
+#   make test-harness  self-tests of the QEMU test harness (no ISO, no VM)
 #   make test-iso    QEMU boot/install tests against out/*.iso (layer 4)
 #   make test-a11y   accessibility tests in the installed desktop VM (layer 5)
 #   make ci          what every pull request runs: lint + unit
@@ -33,7 +34,7 @@ SHELL_FILES := $(shell git ls-files 'scripts/*.sh' 'tools/bin/*' 'tools/lib/*.sh
 	'tests/static/*.sh' 'tests/packages/*.sh' 'config/usr/lib/blinux/*.sh' 2>/dev/null)
 
 .PHONY: help lint lint-shell lint-lists lint-configs lint-meta lint-docs unit \
-	repo packages packages-tests iso has-iso test-iso test-a11y test ci meta lock fmt clean
+	repo packages packages-tests iso has-iso test-harness test-iso test-a11y test ci meta lock fmt clean
 
 help:
 	@sed -n '2,/^$$/p' Makefile | sed 's/^# \{0,1\}//'
@@ -91,6 +92,11 @@ iso:
 has-iso:
 	@test -n "$(ISO)" && test -f "$(ISO)" || \
 		{ echo "error: no ISO to test$(if $(ISO), ($(ISO) does not exist)): run make iso, or pass ISO=path" >&2; exit 1; }
+
+# The harness's own checks: WAV reading and the serial-console helpers,
+# against local shells. test-iso runs them too.
+test-harness:
+	$(PYTEST) tests/integration/test_harness_audio.py tests/integration/test_harness_vm.py
 
 test-iso: has-iso
 	$(PYTEST) tests/integration -m "not a11y" --iso "$(ISO)" $(PYTEST_ARGS) \

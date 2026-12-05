@@ -10,8 +10,9 @@ from __future__ import annotations
 import json
 import os
 import urllib.request
-import wave
 import zipfile
+
+from .audio import read_pcm
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL_NAME}.zip"
@@ -35,16 +36,15 @@ def transcribe(wav_path: str) -> str:
 
     SetLogLevel(-1)
     model = Model(model_path())
-    with wave.open(wav_path, "rb") as w:
-        rec = KaldiRecognizer(model, w.getframerate())
-        words = []
-        while True:
-            data = w.readframes(4000)
-            if not data:
-                break
-            if rec.AcceptWaveform(data):
-                words.append(json.loads(rec.Result()).get("text", ""))
-        words.append(json.loads(rec.FinalResult()).get("text", ""))
+    rate, channels, pcm = read_pcm(wav_path)
+    if channels != 1:
+        raise ValueError(f"{wav_path}: speech-to-text needs mono, got {channels} channels")
+    rec = KaldiRecognizer(model, rate)
+    words = []
+    for i in range(0, len(pcm), 8000):  # 4000 frames
+        if rec.AcceptWaveform(pcm[i : i + 8000]):
+            words.append(json.loads(rec.Result()).get("text", ""))
+    words.append(json.loads(rec.FinalResult()).get("text", ""))
     return " ".join(w for w in words if w).lower()
 
 

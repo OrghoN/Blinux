@@ -3,6 +3,7 @@ through QMP, and the guest's sound card recorded to a WAV file."""
 
 from __future__ import annotations
 
+import base64
 import glob
 import json
 import os
@@ -206,25 +207,46 @@ class VM:
             self.expect("Password:")
             self.proc.sendline(password)
         time.sleep(2)
-        self.proc.sendline(f"PS1='{PROMPT}'; PROMPT='{PROMPT}'; unset RPROMPT; stty -echo cols 250")
+        self.set_prompt()
+
+    def set_prompt(self) -> None:
+        """Set PROMPT as the shell's prompt and wait for it.
+
+        zsh's line editor and bash's readline echo what is typed even after
+        `stty -echo`, so the prompt is written split in two quoted halves:
+        the echo of this line must not match PROMPT, only the prompt itself."""
+        head, tail = PROMPT[:3], PROMPT[3:]
+        self.proc.sendline(f"PS1='{head}''{tail}'; PROMPT=\"$PS1\"; unset RPROMPT; stty -echo cols 250")
         self.expect(PROMPT)
 
     def sh(self, command: str, timeout: int = 120, check: bool = True) -> str:
-        """Run a shell command on the serial console; return its output."""
-        marker = f"__RC_{int(time.time() * 1000)}__"
-        self.proc.sendline(f"{command}; echo {marker}$?")
-        self.proc.expect(rf"{marker}(\d+)", timeout=timeout)
-        out = self.proc.before.decode(errors="replace")
+        """Run a shell command on the serial console; return its output.
+
+        The output is what the command printed between two markers. Each
+        marker is typed with '' inside it, so the echo of the typed line
+        never matches. A command of several lines (a heredoc, say) is sent
+        base64-encoded and run with eval, because the end marker would
+        otherwise land on the heredoc's last line and the shell would wait
+        for more input."""
+        token, shown = str(int(time.time() * 1000)), command
+        if "\n" in command:
+            encoded = base64.b64encode(command.encode()).decode()
+            command = f'eval "$(printf %s {encoded} | base64 -d)"'
+        self.proc.sendline(f"echo __BEGIN_''{token}__; {command}; echo __RC_''{token}__$?")
+        self.proc.expect(rf"__BEGIN_{token}__\r*\n", timeout=60)
+        self.proc.expect(rf"__RC_{token}__(\d+)", timeout=timeout)
+        out = self.proc.before.decode(errors="replace").replace("\r", "")
         rc = int(self.proc.match.group(1))
-        self.expect(PROMPT, timeout=30)
-        out = out.split("\n", 1)[-1] if "\n" in out else out
+        # After `systemctl poweroff` the guest may go before printing a prompt.
+        self.proc.expect([PROMPT, pexpect.EOF], timeout=30)
         if check and rc != 0:
-            raise AssertionError(f"`{command}` exited {rc}:\n{out}")
+            raise AssertionError(f"`{shown}` exited {rc}:\n{out}")
         return out.strip()
 
     def write_file(self, path: str, content: str) -> None:
         self.sh(f"mkdir -p {shlex.quote(os.path.dirname(path))}")
-        self.sh(f"cat > {shlex.quote(path)} <<'BLINUX_EOF'\n{content}\nBLINUX_EOF")
+        encoded = base64.b64encode(content.encode()).decode()
+        self.sh(f"printf %s {encoded} | base64 -d > {shlex.quote(path)}")
 
 
 def make_disk(path: str, size: str = "40G") -> str:

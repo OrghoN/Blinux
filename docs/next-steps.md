@@ -4,7 +4,7 @@ A runbook: do the steps in order, top to bottom. Each one says what to run, how 
 
 Why things are the way they are is in [repo-state.md](repo-state.md), and what changed most recently is in [iso-fixes-log.md](iso-fixes-log.md). You don't need either to follow this.
 
-Rewritten 2026-12-04, at commit `c83216b`, after step 3's first try failed on emacspeak. That was a bug in the package numbering, now fixed: see [iso-fixes-log.md](iso-fixes-log.md#follow-up-emacspeak-became-6002).
+Updated 2026-12-04, after step 5's first run. Steps 2 to 4 passed at `01b1305`. Step 5 failed on three faults in the QEMU test harness, not in Blinux. They're now fixed: see [iso-fixes-log.md](iso-fixes-log.md#follow-up-the-first-qemu-run). So: push the fix (step 1), run the new harness self-tests (step 2), then step 5 again. You don't need to redo steps 3 and 4: the ISO you built is still the one to test.
 
 ## Before you start
 
@@ -29,9 +29,9 @@ source scripts/logged.sh
 Tick these off as you go.
 
 - [ ] 1. Push, and follow CI
-- [ ] 2. Fast checks
-- [ ] 3. Rebuild the packages and test them
-- [ ] 4. Build the ISO
+- [ ] 2. Fast checks (only the new `make test-harness` line is new)
+- [x] 3. Rebuild the packages and test them (passed at `01b1305`)
+- [x] 4. Build the ISO (passed at `01b1305`: 3588 MiB)
 - [ ] 5. QEMU tests
 - [ ] 6. Signing key and GitHub environments
 - [ ] 7. Require signatures
@@ -47,7 +47,7 @@ Tick these off as you go.
 
 **Goal:** get the local commits onto GitHub, and see CI build and test them.
 
-You already pushed up to `8cb1da6`. Its `ci` run fails in `packages` on emacspeak, the same bug as your local build. That's expected: ignore it. The commits pushed now fix it.
+You already pushed up to `01b1305`. Its `ci` run passed everything up to `integration-smoke`, which failed on the same harness faults as your step 5. The commit pushed now fixes them.
 
 ```sh
 logged 01-push.log git push
@@ -68,7 +68,7 @@ logged 01-ci-runs.log gh run list --limit 10
 
 **Pass if:**
 
-- In `01-ci-runs.log`, the newest `ci` run, for the newest commit, says `completed success`.
+- In `01-ci-runs.log`, the newest `ci` run, for the newest commit, says `completed success`. That includes `integration-smoke`, the QEMU tests, which run at the end, about 50 minutes in. If only `integration-smoke` fails, finish step 5 locally first: its log says more.
 - The `testing-repo` run failing is expected until step 6. Ignore it.
 
 **If `ci` failed:** save the error, then tell Claude to read it:
@@ -93,12 +93,16 @@ logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 -
 logged 02-lint.log make lint STRICT=1
 logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
+logged 02-harness.log make test-harness PYTEST=".venv/bin/python -m pytest"
 ```
+
+The last line is new: the QEMU test harness's self-tests, which need no ISO or VM. It takes a few seconds.
 
 **Pass if:**
 
-- All three end with `# exit status: 0`.
+- All four end with `# exit status: 0`.
 - Both unit logs end their list with `ok 112`.
+- `02-harness.log` ends its summary with `15 passed`.
 
 **If lint fails on formatting** after you've edited something, run `make fmt`, then rerun lint.
 
@@ -168,25 +172,34 @@ logged 04-iso-size.log ls -l --block-size=M out/
 
 **Goal:** boot the ISO in virtual machines, check that it speaks, and install it.
 
-These need the ISO from step 4. Without one, they now stop with `no ISO to test`. Start with the single case CI runs. Only once that passes, run all the cases, then the accessibility tests. The first run against a real ISO may well fail on serial-console or audio timing. That's what this step is for.
+These use the ISO from step 4; there's no need to build it again. The first try failed on faults in the test harness, now fixed ([what happened](iso-fixes-log.md#follow-up-the-first-qemu-run)). Run step 2's `make test-harness` first: if that fails, this will too.
+
+Start with the single case CI runs. It boots the live system twice, then installs onto a virtual disk from the network, and boots the result. Allow 30 to 60 minutes. The first run also downloads the speech-to-text model, about 40 MB.
 
 ```sh
 logged 05-test-iso-minimal.log make test-iso CASES=minimal FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"
 logged 05-artifacts.log ls -lR tests/integration/artifacts/
 ```
 
-**Pass if:** `05-test-iso-minimal.log` ends with a summary of `N passed` and no `failed`, then `# exit status: 0`. A few `skipped` is fine, but not every boot or install test.
+**Pass if:** `05-test-iso-minimal.log` ends with `18 passed`, no `failed` or `error`, then `# exit status: 0`. The 18 are 15 harness self-tests, 2 live-boot tests and 1 install test.
 
-Then:
+**What each failure means**, if one comes back:
+
+- `test_default_boot_speaks`: the live medium was silent, or the speech-to-text didn't hear `install`, `welcome` or `linux`. `tests/integration/artifacts/live-default-uefi.txt` holds what it heard. Listen to `live-default-uefi.wav` yourself.
+- `test_live_environment`: a check on the live system failed. The assertion says which.
+- `test_first_boot[minimal]` with `ERROR at setup`: the install failed, or the installed system didn't get to a login. `minimal-install-serial.log` holds the install session, the installer's output included. `minimal-boot-serial.log` holds the first boot, if it got that far.
+- `test_first_boot[minimal]` with `FAILED`: the install finished, but the installed system failed a check. Its serial log is `minimal-boot-serial.log`.
+
+Only once that passes, run all the cases, then the accessibility tests. These take several hours:
 
 ```sh
 logged 05-test-iso.log make test-iso PYTEST=".venv/bin/python -m pytest"
 logged 05-test-a11y.log make test-a11y PYTEST=".venv/bin/python -m pytest"
 ```
 
-**Pass if:** each ends with `N passed`, no `failed`, and `# exit status: 0`.
+**Pass if:** each ends with `N passed`, no `failed` or `error`, and `# exit status: 0`.
 
-**If a test fails:** `tests/integration/artifacts/` holds that run's serial log, recorded audio and screenshots, and `05-artifacts.log` lists them. Tell Claude which test failed and to read both logs.
+**If a test fails:** `tests/integration/artifacts/` holds that run's serial logs, recorded audio and screenshots. `05-artifacts.log` lists them. Tell Claude which test failed, and to read both logs. Each run overwrites the artifacts, so do this before running anything else.
 
 ---
 
@@ -347,13 +360,13 @@ Then open Emacs and run `M-x load-library RET aster RET`, then `M-x aster`. Writ
 Compare the size you noted in step 4 with GitHub's limit of 2048 MiB per release file.
 
 - **2048 MiB or less:** nothing to do. Go to step 11.
-- **Over 2048 MiB** (expected, around 3 GiB): pick one of these, and tell Claude which. Claude then changes `release.yml`, and adds the steps here.
+- **Over 2048 MiB** (your ISO is 3588 MiB): pick one of these, and tell Claude which. Claude then changes `release.yml`, and adds the steps here.
 
 | Option | What it costs you |
 | --- | --- |
 | **A. Host the ISO elsewhere** (recommended): object storage or a mirror, with only checksums, signature and a link on the GitHub release | An account with a storage provider, and its upload credentials as a GitHub secret |
 | **B. Release without the offline cache** (about 1 GiB) | Installing then needs a network from the start |
-| **C. Trim the base stack**, for example Firefox and `gnome-backgrounds` to an optional stack | Saves a few hundred MiB: probably not enough by itself |
+| **C. Trim the base stack**, for example Firefox and `gnome-backgrounds` to an optional stack | Saves a few hundred MiB: not enough by itself at 3588 MiB |
 | **D. Split the ISO into parts** | Users join the parts before writing the stick |
 
 The details behind each are in [repo-state.md](repo-state.md#decisions-waiting-on-you).

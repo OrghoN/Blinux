@@ -103,6 +103,40 @@ emacspeak and aster-math match what's already in `repo/x86_64`, so they count as
 
 The same log showed something unrelated. `oh-my-zsh-git` and `zsh-theme-powerlevel10k-git` are rebuilt on every run, from whatever their upstream branch holds at that moment. Their AUR pin fixes the PKGBUILD, whose `pkgver` is old (`r7424`), but not the upstream commit, and `pkgver()` then renames the package. So the file the build looks for never exists. It's harmless and costs about a minute, but their contents aren't pinned. It's listed in [repo-state.md](repo-state.md#known-limits-and-loose-ends) and not fixed yet.
 
+## Follow-up: the first QEMU run
+
+Steps 1 to 4 then passed: the packages rebuilt, all five smoke tests passed, and the ISO built, at 3588 MiB. CI's run for `01b1305` built the packages and the ISO too, for the first time. Step 5's first run (`logs/05-test-iso-minimal.log`) failed: `2 failed, 3 passed, 1 error`. CI's `integration-smoke` failed the same way. The 3 passes were the audio harness's self-tests.
+
+All three problems were in the test harness, `tests/harness/`, not in Blinux. This was its first run against a real ISO. The live system itself looks right: espeakup was `active`, the default boot made 41 seconds of sound with no key pressed, and in CI the speech-to-text check heard the welcome message.
+
+### 1. The recordings couldn't be read
+
+`test_default_boot_speaks` stopped with `wave.Error: not a WAVE file`. QEMU records the guest's sound card to a WAV file. A WAV header holds two sizes, and QEMU fills them in only when it shuts down. Your QEMU 11.1 left both at 0 in all three recordings, even after a clean `quit`. Python's `wave` module trusts those sizes, so it read a file of zero length and gave up. CI's Ubuntu QEMU writes the sizes, which is why the test passed there.
+
+The install tests had the same problem waiting for them on any QEMU: they measure recordings while QEMU is still writing them, before any sizes exist.
+
+**Fix:** `audio.read_pcm` reads the WAV file itself. It takes the format from the header, and the sound data to run to the end of the file unless a size is set and fits. `analyse`, `tail`, `duration` and the speech-to-text all use it. Two new self-tests use a header with zeroed sizes, as QEMU leaves it, and a file that's still being written. Run through the fixed reader and the speech-to-text, your own recording from that run is heard as "... started ... speak up ... reached target graphical interface ... automatic login, welcome ...". It contains `welcome`, so the test would have passed.
+
+### 2. The first command's output began with the prompt
+
+`test_live_environment` got `#   ...  BLINUX-TEST# systemctl is-active ... active` where it expected `active`. The live system's root shell is zsh. Its line editor echoes each typed line itself, so `stty -echo` doesn't stop the echo. `login()` sets the prompt to `BLINUX-TEST#` (and a space) with a line that contains that text, and then waited for the text. It matched the echo of its own command, not the prompt, and the real prompt was left over at the front of the next command's output.
+
+**Fix:** the prompt is typed in two quoted halves, `PS1='BLI''NUX-TEST# '`, so the echo never matches. `sh()` now prints a start marker as well as the end marker, also typed with `''` inside, and returns only what came between them.
+
+### 3. Writing a file never finished
+
+The install test stopped at its first step, writing `/root/case.json`, and timed out. `write_file` used a heredoc, and `sh()` adds `; echo <marker>$?` to the end of every command. For a heredoc, that end is the closing `BLINUX_EOF` line. With text after it, that line no longer ends the heredoc, and the shell waited for more input until the timeout. `test_live_environment`'s dry-run check used a heredoc too, and would have hung the same way.
+
+**Fix:** `write_file` sends the content base64-encoded on one line. `sh()` sends any command of more than one line base64-encoded, and runs it with `eval`, so heredocs work. After `systemctl poweroff` it also accepts QEMU exiting instead of a prompt.
+
+### Tests, and CI
+
+- **`tests/integration/test_harness_vm.py`, new:** five tests run `set_prompt`, `sh` and `write_file` against a local zsh and bash, which echo typed lines the way the live system does. All 12 new self-tests fail against the old harness, and pass now.
+- **`make test-harness`, new:** runs the harness self-tests with no ISO and no VM. `make test-iso` still runs them as well.
+- **CI:** the `unit` job now runs `make test-harness`, so a broken harness shows up in minutes, not after a 50-minute ISO build. The `iso` path filter now includes `tests/harness/` and `tests/conftest.py`, so changes there rebuild and test the ISO.
+
+All 15 harness self-tests pass (5 audio, and 5 serial-console tests in each of zsh and bash). The QEMU tests themselves need the ISO and KVM, so they haven't been rerun: that is step 5 again.
+
 ## Commits
 
 | Commit | What |
@@ -112,3 +146,5 @@ The same log showed something unrelated. `oh-my-zsh-git` and `zsh-theme-powerlev
 | `c36c088` | build-repo.sh: version Blinux's own packages from git history |
 | `8cb1da6` | this log, [repo-state.md](repo-state.md), the next steps rewritten, and the broadcom notes |
 | `c83216b` | build-repo.sh: number only blinux-* package versions |
+| `01b1305` | the next steps as a runbook, and the emacspeak fix in this log |
+| (this commit) | QEMU test harness: read QEMU's WAV files, match the prompt, send heredocs safely |

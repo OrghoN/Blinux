@@ -24,19 +24,20 @@ logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 -
 logged 02-lint.log make lint STRICT=1
 logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
+logged 02-harness.log make test-harness PYTEST=".venv/bin/python -m pytest"
 
-# ---- 3. Rebuild the packages and test them
+# ---- 3. Rebuild the packages and test them (passed at 01b1305: skip unless asked)
 logged 03-repo.log sudo scripts/build-repo.sh
 logged 03-repo-files.log ls repo/x86_64
 logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
 logged 03-packages-tests.log make packages-tests
 
-# ---- 4. Build the ISO (note its size in MiB for step 10)
+# ---- 4. Build the ISO (passed at 01b1305, 3588 MiB: skip unless asked)
 logged 04-disk.log df -h . /var/cache/pacman/pkg
 logged 04-iso.log make iso
 logged 04-iso-size.log ls -l --block-size=M out/
 
-# ---- 5. QEMU tests (the first one must pass before the other two)
+# ---- 5. QEMU tests (the first one, 30-60 min, must pass before the other two)
 logged 05-test-iso-minimal.log make test-iso CASES=minimal FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"
 logged 05-artifacts.log ls -lR tests/integration/artifacts/
 logged 05-test-iso.log make test-iso PYTEST=".venv/bin/python -m pytest"

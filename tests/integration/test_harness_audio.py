@@ -40,3 +40,32 @@ def test_tail(tmp_path):
     wav = make_wav(tmp_path / "t.wav", [("sil", 2), ("tone", 1.5), ("sil", 3), ("tone", 1)])
     s = audio.analyse(audio.tail(wav, 4, str(tmp_path / "tail.wav")))
     assert abs(s.voiced_seconds - 1.0) < 0.1
+
+
+def zero_sizes(path):
+    """Clear the RIFF and data sizes, as QEMU's wav audiodev leaves them."""
+    with open(path, "r+b") as fh:
+        for offset in (4, 40):
+            fh.seek(offset)
+            fh.write(b"\0\0\0\0")
+    return path
+
+
+def test_header_without_sizes(tmp_path):
+    wav = zero_sizes(make_wav(tmp_path / "q.wav", [("sil", 2), ("tone", 1.5)]))
+    s = audio.analyse(wav)
+    assert abs(s.first_sound - 2.0) < 0.06
+    assert abs(audio.duration(wav) - 3.5) < 0.01
+    t = audio.analyse(audio.tail(wav, 3, str(tmp_path / "tail.wav")))
+    assert abs(t.voiced_seconds - 0.5) < 0.1
+
+
+def test_recording_still_being_written(tmp_path):
+    """A data size larger than the file, and half a sample at the end."""
+    wav = make_wav(tmp_path / "w.wav", [("tone", 1)])
+    with open(wav, "r+b") as fh:
+        fh.seek(40)
+        fh.write((10**8).to_bytes(4, "little"))
+        fh.seek(0, 2)
+        fh.write(b"\x01")
+    assert abs(audio.duration(wav) - 1.0) < 0.01
