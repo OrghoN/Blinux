@@ -127,7 +127,10 @@ apply_graphics() {
             ;;
         *) die "unknown graphics choice: $choice" ;;
     esac
-    if [[ "$GRUB_CHANGED" == 1 ]]; then
+    # Only where GRUB is the boot loader: UEFI installs boot with systemd-boot
+    # but still have the grub package, so /etc/default/grub exists while
+    # /boot/grub doesn't, and grub-mkconfig fails there.
+    if [[ "$GRUB_CHANGED" == 1 && -d "$(rootpath /boot/grub)" ]]; then
         chroot_run grub-mkconfig -o /boot/grub/grub.cfg
     fi
 }

@@ -42,10 +42,21 @@ drivers() { run "$TOOLS/blinux-drivers" "$@" --root "$R" --yes; }
 @test "GRUB systems get the parameter in /etc/default/grub and a regenerated config" {
     rm "$R/boot/loader/entries/blinux.conf"
     mkdir -p "$R/etc/default"
+    mkdir -p "$R/boot/grub"
     printf 'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet"\nGRUB_CMDLINE_LINUX=""\n' >"$R/etc/default/grub"
     drivers nvidia --no-packages
     grep -q '^GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet nvidia_drm.modeset=1"$' "$R/etc/default/grub"
     grep -q "arch-chroot $R grub-mkconfig -o /boot/grub/grub.cfg" "$STUB_LOG"
+}
+
+@test "systemd-boot systems with the grub package installed don't run grub-mkconfig" {
+    # UEFI installs: /etc/default/grub exists, but GRUB isn't the boot loader.
+    mkdir -p "$R/etc/default"
+    printf 'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet"\n' >"$R/etc/default/grub"
+    drivers nvidia --no-packages
+    [ "$status" -eq 0 ]
+    grep -q 'nvidia_drm.modeset=1' "$R/boot/loader/entries/blinux.conf"
+    ! grep -q "grub-mkconfig" "$STUB_LOG"
 }
 
 @test "status and no-op switches" {
