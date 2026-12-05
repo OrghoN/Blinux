@@ -141,6 +141,11 @@ The full output is in `logs/51-console-speech-states.log`. Orca on the login scr
 
 The `console-speech` QEMU case now also logs out and checks tty3, and checks that the router, not espeakup, is enabled. Ten unit tests cover `blinux-console-speech` and the router's choice in each state.
 
+
+## 13. NVIDIA on UEFI stopped the install
+
+The first `nvidia-cuda` run (`logs/44-overlay-localrepo-stacks.log`) downloaded CUDA for 23 minutes, then stopped at step 8 of 11 with `grub-mkconfig: /boot/grub/grub.cfg.new: No such file or directory`. UEFI installs boot with systemd-boot, but the `grub` package is installed too, so `/etc/default/grub` exists. The NVIDIA setup added `nvidia_drm.modeset=1` there and then rebuilt GRUB's config, though GRUB was never set up as the boot loader. It would have stopped every real UEFI install that chose NVIDIA, and `blinux-drivers` on such a system too. It now rebuilds GRUB's config only when `/boot/grub` exists. A unit test fails on the old code. Committed as `acbdc85`. With that and the p10k fix, both cases passed (`logs/50-overlay-localrepo-stacks.log`: 2 passed, in 38 minutes).
+
 ## CI
 
 - `268ae5e` (your push): `packages` and `iso` passed; `integration-smoke` failed on the step-3 conflict, as locally.
@@ -153,8 +158,8 @@ The `console-speech` QEMU case now also logs out and checks tty3, and checks tha
 | --- | --- | --- |
 | `minimal`, `encrypted`, `bios`, `console-speech`, `offline`, with the live tests, on UEFI and BIOS | 30 passed | `logs/34-overlay-all-offline-cases.log` |
 | Accessibility tests | 4 passed | `logs/41-overlay-a11y.log` |
-| `all-stacks`, `nvidia-cuda`, from your local repository | `all-stacks`: failed on the p10k fixture, fixed and checked by hand, to rerun. `nvidia-cuda`: still running at the time of writing | `logs/44-overlay-localrepo-stacks.log` |
+| `all-stacks`, `nvidia-cuda`, from your local repository | First run: `all-stacks` failed on the p10k fixture, `nvidia-cuda` on the GRUB bug (section 13). After both fixes: **2 passed** | `logs/44-overlay-localrepo-stacks.log`, then `logs/50-overlay-localrepo-stacks.log` |
 | Lint, unit tests, harness self-tests | Pass | `logs/46-lint.log`, `logs/36-unit*.log`, `logs/45-harness.log` (23 tests) |
 | CI at `99822df` | All passed | — |
 
-Everything except `all-stacks` and `nvidia-cuda` ran against your 2026-12-04 ISO with `BLINUX_TEST_OVERLAY=1`. [Step 5](next-steps.md#5-qemu-tests-on-the-new-iso) runs them all again on a rebuilt ISO, without it.
+All of these ran against your 2026-12-04 ISO with `BLINUX_TEST_OVERLAY=1`, and `all-stacks` and `nvidia-cuda` with `BLINUX_TEST_REPO=repo/x86_64` too. So every install case has now passed once. [Step 5](next-steps.md#5-qemu-tests-on-the-new-iso) runs them all again on a rebuilt ISO, without it.
