@@ -104,6 +104,8 @@ log "Writing checksums"
 iso="$(find "$OUT_DIR" -maxdepth 1 -name 'blinux-*.iso' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)"
 size=$(stat -c %s "$iso")
 log "Built $iso ($((size / 1024 / 1024)) MiB)"
-if ((size > 2 * 1024 * 1024 * 1024)); then
-    echo "warning: ISO is over 2 GiB, which is GitHub's release asset limit" >&2
+# Releases keep two ISOs in Cloudflare R2's free 10 GB (scripts/publish-iso.sh),
+# and release.yml stops above 4.5 GiB.
+if ((size > 4608 * 1024 * 1024)); then
+    echo "warning: ISO is over 4.5 GiB: two releases won't fit in R2's free 10 GB, and release.yml will stop" >&2
 fi

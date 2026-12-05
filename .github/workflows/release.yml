@@ -3,8 +3,9 @@
 #   2. builds the ISO from exactly those packages
 #   3. runs the full automated suite (layers 4 and 5) against that ISO
 #   4. publishes the signed packages to the stable [blinux] repo
-#   5. signs the ISO, writes checksums, and creates a DRAFT GitHub Release with
-#      the manual release checklist attached
+#   5. uploads the signed ISO to Cloudflare R2 (it's over GitHub's 2 GiB limit
+#      for one file), and creates a DRAFT GitHub Release with the checksums,
+#      the signatures, a link to the ISO and the manual release checklist
 # The maintainer publishes the draft once the screen-off checklist passes.
 name: release
 
@@ -66,12 +67,14 @@ jobs:
           path: repo/x86_64
       - name: Build the ISO
         run: scripts/ci/arch-run.sh "archiso" scripts/build-iso.sh
-      - name: Check the size limit for release assets
+      - name: Check the size against R2's free storage
         run: |
+          # The bucket keeps two releases (scripts/publish-iso.sh), and R2's
+          # free tier is 10 GB: each ISO must stay under 4.5 GiB.
           size=$(stat -c %s out/blinux-*.iso)
-          if (( size > 2147483648 )); then
-            echo "The ISO is $((size / 1048576)) MiB, over GitHub's 2 GiB release asset limit."
-            echo "Trim the base stack or host the ISO elsewhere (see docs/build-plan.md, Risks)."
+          if (( size > 4831838208 )); then
+            echo "The ISO is $((size / 1048576)) MiB: two of them don't fit in R2's free 10 GB."
+            echo "Trim the base stack, or keep one release (KEEP=1 in the publish job)."
             exit 1
           fi
       - name: Import the release signing key
@@ -121,7 +124,15 @@ jobs:
         with:
           name: release-iso
           path: out
+      # The [blinux] cases install this release's packages, which aren't
+      # published until the publish job: serve them to the VMs.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-repo
+          path: repo/x86_64
       - name: Run tests against the release ISO
+        env:
+          BLINUX_TEST_REPO: repo/x86_64
         run: make ${{ matrix.target }} FIRMWARE="${{ matrix.firmware }}" CASES="${{ matrix.case }}" PYTEST_ARGS="${{ matrix.pytest_args }}"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -153,17 +164,33 @@ jobs:
           path: out
       - name: Publish the signed packages to the stable [blinux] repo
         run: scripts/repo-release.sh publish repo
+      - name: Upload the ISO to Cloudflare R2
+        id: iso
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+        run: echo "url=$(scripts/publish-iso.sh "$TAG" out | tail -n 1)" >> "$GITHUB_OUTPUT"
       - name: Create the draft release
+        env:
+          ISO_URL: ${{ steps.iso.outputs.url }}
         run: |
           prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
           {
             echo "## Blinux $TAG"
             echo
-            echo "Verify the download before writing it to a USB stick:"
+            iso=$(cd out && ls blinux-*.iso)
+            echo "Download the ISO (over GitHub's 2 GiB limit, so it's hosted on Cloudflare R2):"
+            echo "$ISO_URL"
+            echo
+            echo "Then download \`$iso.sig\`, \`sha256sums\` and \`sha256sums.sig\` below into the same folder,"
+            echo "and verify the ISO before writing it to a USB stick:"
             echo
             echo '```sh'
-            echo "gpg --verify $(cd out && ls blinux-*.iso).sig"
-            echo "sha256sum -c sha256sums"
+            echo "gpg --verify $iso.sig"
+            echo "gpg --verify sha256sums.sig && sha256sum -c sha256sums"
             echo '```'
             echo
             echo "### Changes"
@@ -173,5 +200,5 @@ jobs:
           } > notes.md
           cp tests/manual/release-checklist.md "out/release-checklist-$TAG.md"
           gh release create "$TAG" --draft --title "Blinux $TAG" --notes-file notes.md \
-            out/blinux-*.iso out/blinux-*.iso.sig out/sha256sums out/sha256sums.sig out/b2sums \
+            out/blinux-*.iso.sig out/sha256sums out/sha256sums.sig out/b2sums \
             "out/release-checklist-$TAG.md"

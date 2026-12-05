@@ -62,7 +62,7 @@ The audio stack copies the author's working machine: **PulseAudio** is the sound
 - **Audio contention.** espeakup (a root system service), speech-dispatcher, PulseAudio and PipeWire all touch the sound card. The author's machine runs them side by side. Blinux reproduces that exact setup (see "Audio and speech") instead of inventing a new one, but the GDM-to-session and TTY-to-desktop hand-offs still need testing on every release.
 - **Wayland gaps.** Blinux is Wayland-only: GNOME on Wayland, with XWayland for X11 apps, and no Xorg session. Orca on Wayland still has a few gaps (some global keyboard grabs and apps that are only half Wayland-native). Track them in Orca's issue tracker instead of shipping an X11 fallback.
 - **CUDA and proprietary drivers** can't be shipped freely in every configuration, so they're an install-time choice and never on the ISO (see "Hardware drivers and CUDA").
-- **ISO size.** GitHub Release assets max out at 2 GiB per file, so keep the ISO under that (or host it elsewhere). The ISO only carries the base stack. ROOT, Geant4 data, PyTorch, CUDA, TeX Live and AsTeR's toolchain are optional stacks installed from the network (see "Base and optional stacks").
+- **ISO size.** GitHub Release assets max out at 2 GiB per file, and the ISO with its offline cache is about 3.5 GiB, so releases host the ISO on Cloudflare R2 (`scripts/publish-iso.sh`, free up to 10 GB, so two releases at under 4.5 GiB each), with the checksums and signatures on the GitHub release. The ISO only carries the base stack. ROOT, Geant4 data, PyTorch, CUDA, TeX Live and AsTeR's toolchain are optional stacks installed from the network (see "Base and optional stacks").
 
 ---
 
