@@ -18,11 +18,13 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
 APPS = {
-    # AT-SPI application name -> command
-    "gnome-text-editor": ["gnome-text-editor"],
-    "kgx": ["kgx"],  # GNOME Console
-    "nautilus": ["nautilus", "--new-window"],
-    "gnome-control-center": ["gnome-control-center"],
+    # report name -> (command, the names it may have on AT-SPI). GTK apps
+    # register either their program name or their application ID: Files is
+    # "org.gnome.Nautilus".
+    "gnome-text-editor": (["gnome-text-editor"], ["gnome-text-editor", "org.gnome.TextEditor"]),
+    "kgx": (["kgx"], ["kgx", "org.gnome.Console"]),  # GNOME Console
+    "nautilus": (["nautilus", "--new-window"], ["nautilus", "org.gnome.Nautilus"]),
+    "gnome-control-center": (["gnome-control-center"], ["gnome-control-center", "org.gnome.Settings"]),
 }
 NAMED_ROLES = {
     Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON, Atspi.Role.CHECK_BOX,
@@ -30,13 +32,14 @@ NAMED_ROLES = {
 }
 
 
-def find_app(name, timeout=30):
+def find_app(names, timeout=30):
+    wanted = {n.lower() for n in ([names] if isinstance(names, str) else names)}
     deadline = time.time() + timeout
     while time.time() < deadline:
         desktop = Atspi.get_desktop(0)
         for i in range(desktop.get_child_count()):
             app = desktop.get_child_at_index(i)
-            if app and (app.get_name() or "").lower() == name.lower():
+            if app and (app.get_name() or "").lower() in wanted:
                 return app
         time.sleep(1)
     return None
@@ -60,8 +63,8 @@ def walk(node, depth=0, limit=8000, seen=None):
         yield from walk(child, depth + 1, limit, seen)
 
 
-def check(name):
-    app = find_app(name)
+def check(names):
+    app = find_app(names)
     if app is None:
         return {"found": False}
     focusable, unnamed = 0, []
@@ -81,10 +84,10 @@ def check(name):
 
 def main():
     report = {"shell": find_app("gnome-shell", 10) is not None, "apps": {}}
-    for name, cmd in APPS.items():
+    for name, (cmd, names) in APPS.items():
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(4)
-        report["apps"][name] = check(name)
+        report["apps"][name] = check(names)
         proc.terminate()
     json.dump(report, sys.stdout)
     print()

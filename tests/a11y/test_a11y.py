@@ -45,9 +45,11 @@ def desktop(iso, live_kernel, artifacts):
         while not vm.sh("pgrep -u $(id -u) -x orca >/dev/null && echo yes || true"):
             assert time.monotonic() < deadline, "the session never started Orca"
             time.sleep(5)
-        # Talk to the graphical session from the serial shell.
-        vm.sh("export $(tr '\\0' '\\n' < /proc/$(pgrep -u $(id -u) -x gnome-shell)/environ | "
-              "grep -E '^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DISPLAY)=')")
+        # Talk to the graphical session from the serial shell. The user manager
+        # holds the session's environment; gnome-shell's own lacks
+        # WAYLAND_DISPLAY, which it creates, and apps then fail to open a display.
+        vm.sh("export $(systemctl --user show-environment | grep -E "
+              "'^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)=')")
         if vm.sh("python -c 'import gi' 2>/dev/null && echo yes || true") != "yes":
             vm.sh(f"{sudo} pacman -S --noconfirm --needed python-gobject", timeout=600)
         yield vm
@@ -74,13 +76,22 @@ def test_atspi_tree(desktop):
 
 
 def test_orca_speaks_focus_changes(desktop):
-    desktop.sh("(orca --replace --debug-file=/tmp/orca-debug.log >/dev/null 2>&1 &)")
+    # Orca runs as the systemd user service orca.service, with Restart=always:
+    # an Orca started by hand is replaced by the service's. So give the
+    # service's Orca the debug file, in a drop-in under /run that goes at reboot.
+    desktop.sh("d=$XDG_RUNTIME_DIR/systemd/user/orca.service.d && mkdir -p $d && "
+               "printf '[Service]\\nExecStart=\\nExecStart=orca --replace --debug-file=/tmp/orca-debug.log\\n' "
+               ">$d/debug.conf && systemctl --user daemon-reload && systemctl --user restart orca.service")
     time.sleep(10)
     before = audio.duration(desktop.wav)
+    # GNOME opens the overview at login, and Super toggles it: Escape first, so
+    # Super always opens it rather than closing it.
+    desktop.send_keys("esc")
+    time.sleep(2)
     desktop.send_keys("meta_l")  # Activities overview
     time.sleep(2)
     type_text(desktop, "console")
-    time.sleep(2)
+    time.sleep(4)  # the search results
     desktop.send_keys("ret")
     time.sleep(6)
     type_text(desktop, "echo hello")
