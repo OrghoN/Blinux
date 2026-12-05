@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# blinux-espeakup-router: keep console speech (espeakup) speaking, logged in
+# or not, without taking the sound card from the desktop.
+#
+# Run by blinux-espeakup-router.service, which blinux-console-speech enables.
+# It follows the session in front on seat0, and starts, restarts or stops
+# espeakup.service to match:
+#   - a session whose user's PulseAudio is running: espeakup speaks through
+#     that PulseAudio, which has the card while its session is in front
+#   - no session in front (a text console at its login prompt, nobody logged
+#     in), or a text console session with no PulseAudio: espeakup speaks
+#     straight to the card. Every PulseAudio has let go of it, since none of
+#     their sessions is in front.
+#   - a desktop or login screen whose PulseAudio isn't running yet: espeakup
+#     is stopped, so the PulseAudio about to start can take the card. Orca
+#     speaks there; a graphical screen has no console text to read anyway.
+# QEMU tests showed why it has to switch: espeakup holding the card silenced
+# the desktop afterwards, and through a PulseAudio alone it had nothing to
+# speak through with nobody logged in.
+#
+# espeakup's environment goes in /run/blinux/espeakup.env, read by the
+# espeakup drop-in that blinux-console-speech writes.
+set -uo pipefail
+
+SEAT="${BLINUX_SEAT:-seat0}"
+RUN_DIR="${BLINUX_RUN_DIR:-/run/blinux}"
+ENV_FILE="$RUN_DIR/espeakup.env"
+COOKIE="$RUN_DIR/espeakup-pulse-cookie"
+RUNTIME="${BLINUX_USER_RUNTIME:-/run/user}"
+ALSA_HOME="${BLINUX_ALSA_HOME:-/usr/share/blinux/espeakup-alsa}"
+
+# route: print "pulse UID COOKIEFILE TYPE", "alsa" or "off" for the session in
+# front. TYPE is the session's: tty for a text console.
+route() {
+    local session props uid type home cookie
+    session="$(loginctl show-seat "$SEAT" -p ActiveSession --value 2>/dev/null)"
+    [[ -n "$session" ]] || {
+        echo alsa
+        return
+    }
+    props="$(loginctl show-session "$session" -p User -p Type 2>/dev/null)"
+    uid="$(sed -n 's/^User=//p' <<<"$props")"
+    type="$(sed -n 's/^Type=//p' <<<"$props")"
+    if [[ -n "$uid" && -S "$RUNTIME/$uid/pulse/native" ]]; then
+        home="$(getent passwd "$uid" | cut -d: -f6)"
+        # The cookie exists once that PulseAudio has run: without it, espeakup
+        # can't connect, and libpulse running as root would make one.
+        for cookie in "$home/.config/pulse/cookie" "$home/.pulse-cookie"; do
+            if [[ -n "$home" && -s "$cookie" ]]; then
+                echo "pulse $uid $cookie ${type:-unknown}"
+                return
+            fi
+        done
+    fi
+    if [[ "$type" == tty ]]; then
+        echo alsa
+    else
+        echo off
+    fi
+}
+
+# announce: say the text console's current line (its login prompt, say).
+# speakup reads it out on the switch to that console, but espeakup only starts
+# just after the switch, so that was lost.
+announce() {
+    local vt cols line direct=/sys/accessibility/speakup/synth_direct
+    vt="$(cat /sys/class/tty/tty0/active 2>/dev/null)"
+    vt="${vt#tty}"
+    [[ "$vt" =~ ^[0-9]+$ && -r "/dev/vcsa$vt" && -w "$direct" ]] || return 0
+    # /dev/vcsaN starts with the console's rows and columns.
+    read -r _ cols < <(od -An -tu1 -N2 "/dev/vcsa$vt") || return 0
+    ((cols > 0)) || return 0
+    line="$(fold -w "$cols" "/dev/vcs$vt" | sed 's/[[:space:]]*$//' | grep -v '^$' | tail -n 1)"
+    [[ -n "$line" ]] || return 0
+    sleep 0.5 # espeakup opening the soft synth
+    printf '%s\n' "$line" >"$direct" 2>/dev/null || true
+}
+
+# apply ROUTE...: point espeakup at ROUTE and (re)start or stop it.
+apply() {
+    mkdir -p "$RUN_DIR"
+    case "$1" in
+        pulse)
+            # A copy of the cookie, so libpulse never writes in the user's home.
+            install -m 600 "$3" "$COOKIE"
+            printf 'PULSE_SERVER=unix:%s/%s/pulse/native\nPULSE_COOKIE=%s\n' "$RUNTIME" "$2" "$COOKIE" >"$ENV_FILE"
+            systemctl restart espeakup.service
+            [[ "${4:-}" == tty ]] && announce
+            ;;
+        alsa)
+            # No PulseAudio to reach, so espeak-ng's audio library uses ALSA;
+            # and ALSA's default device, PulseAudio with pulseaudio-alsa, is
+            # replaced by the card's own in this HOME's .asoundrc.
+            printf 'PULSE_SERVER=unix:%s/no-pulseaudio\nHOME=%s\n' "$RUN_DIR" "$ALSA_HOME" >"$ENV_FILE"
+            systemctl restart espeakup.service
+            announce
+            ;;
+        off)
+            systemctl stop espeakup.service
+            ;;
+    esac
+    echo "console speech: $1${2:+ (uid $2)}"
+}
+
+once() {
+    local r
+    r="$(route)"
+    # shellcheck disable=SC2086 # route prints words
+    [[ "$r" == "${last:-}" ]] || apply $r
+    last="$r"
+}
+
+if [[ "${1:-}" == --route ]]; then
+    route
+    exit 0
+fi
+
+trap 'systemctl stop espeakup.service; exit 0' TERM INT
+last=""
+# Wake at once when logind signals anything (a VT switch, a login, a logout),
+# and every 2 seconds anyway: a user's PulseAudio starts after their login.
+exec 3< <(exec busctl --system monitor --match "type='signal',sender='org.freedesktop.login1'" 2>/dev/null)
+while :; do
+    once
+    if read -r -t 2 -u 3 _; then
+        # One change brings a burst of signals: let it settle.
+        while read -r -t 0.3 -u 3 _; do :; done
+    elif (($? <= 128)); then
+        # The monitor ended: fall back to polling.
+        sleep 1
+    fi
+done

@@ -106,7 +106,8 @@ def test_first_boot(installed):
         assert "crypt" in vm.sh("lsblk -no TYPE /dev/vda* | sort -u | tr '\\n' ' '")
 
     if case == "console-speech":
-        assert vm.sh("systemctl is-enabled espeakup.service") == "enabled"
+        # The router starts espeakup itself, so espeakup isn't enabled.
+        assert vm.sh("systemctl is-enabled blinux-espeakup-router.service") == "enabled"
         # TTY hand-off: speech on a text console, then back to the desktop.
         before = audio.duration(vm.wav)
         vm.send_keys("ctrl", "alt", "f3")
@@ -119,5 +120,15 @@ def test_first_boot(installed):
         vm.sh("spd-say -w 'Back on the desktop'", timeout=60)
         assert audio.analyse(audio.tail(vm.wav, before, vm.wav + ".back.wav")).voiced_seconds > 0.5, \
             "speech-dispatcher went silent after the TTY switch"
+        # Nobody logged in: log out of the desktop, then a console must still speak.
+        vm.sh("for s in $(loginctl list-sessions --no-legend | awk '$4 == \"seat0\" {print $1}'); do "
+              f"echo {TEST_PASSWORD} | sudo -S -p '' loginctl terminate-session $s; done", check=False)
+        time.sleep(15)
+        before = audio.duration(vm.wav)
+        vm.send_keys("ctrl", "alt", "f3")
+        time.sleep(10)
+        assert audio.analyse(audio.tail(vm.wav, before, vm.wav + ".nobody.wav")).voiced_seconds > 0.5, \
+            "espeakup is silent on tty3 with nobody logged in"
     else:
         assert vm.sh("systemctl is-enabled espeakup.service || true") == "disabled"
+        assert vm.sh("systemctl is-enabled blinux-espeakup-router.service || true") == "disabled"

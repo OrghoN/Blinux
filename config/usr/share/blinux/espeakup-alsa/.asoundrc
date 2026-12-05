@@ -1,0 +1,6 @@
+# ALSA settings for espeakup when it speaks straight to the sound card
+# (blinux-espeakup-router's "alsa" route sets HOME to this folder). With
+# pulseaudio-alsa installed, ALSA's default device is PulseAudio, which is
+# exactly what isn't there on that route: use the card's own default instead.
+pcm.!default "sysdefault"
+ctl.!default "sysdefault"
