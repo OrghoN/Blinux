@@ -204,10 +204,8 @@ install_base() {
     # The installed system gets the normal Arch repos plus [blinux].
     write_file /etc/pacman.d/blinux.conf <<EOF
 # The Blinux package repository (installed by blinux-install).
-# TODO(v0.1.0): switch to "SigLevel = Required" once blinux-keyring ships the
-# signing key; until then packages are verified only by HTTPS.
 [blinux]
-SigLevel = Optional TrustAll
+SigLevel = Required
 Server = $BLINUX_SERVER
 EOF
     local conf
