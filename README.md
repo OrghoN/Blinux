@@ -22,7 +22,7 @@ Blinux talks from the moment it boots, and nothing on the way to a working deskt
 - **Live system and installer:** espeakup, the speakup console screen reader with the eSpeak NG voice, reads everything. The installer, `blinux-install`, asks one question at a time and reads every option with its number.
 - **Desktop:** GNOME on Wayland, with Orca speaking at the login screen and after you log in. X11-only programs still work through XWayland.
 - **Audio:** PulseAudio is the sound server. PipeWire runs alongside it only for screen capture and video. `pipewire-pulse` is never installed, so the two never fight over the sound card. Orca speaks through speech-dispatcher, which uses eSpeak NG and PulseAudio.
-- **Console speech after install:** off by default, as on the author's machine. One command turns it on, and then espeakup speaks on the text consoles through your PulseAudio.
+- **Console speech after install:** off by default, as on the author's machine. One command turns it on, and then espeakup speaks on the text consoles, whether anyone is logged in or not.
 - **Editor:** Emacs with Emacspeak in `/opt/emacspeak`, using the same eSpeak NG voice. Emacspeak's math server (MathJax with the Speech Rule Engine) reads LaTeX formulas.
 - **AsTeR:** spoken math for whole LaTeX documents, in `/opt/emacspeak/aster-math`, speaking with Software DECtalk. It's an optional stack. DECtalk itself is proprietary, so Blinux doesn't distribute it: `blinux-aster-setup` builds it on your own computer if you're entitled to use it.
 - **Shell and packages:** zsh with oh-my-zsh and a plain prompt that reads cleanly. yay is ready to use for AUR packages.
@@ -127,7 +127,7 @@ blinux-aster-setup
 blinux-dotfiles --url https://github.com/OrghoN/.dotfiles
 ```
 
-- `blinux-console-speech enable` turns on espeakup on the text consoles. It speaks through your desktop's sound, so it works once you've logged in, and from the next login on. `disable` turns it off and `status` tells you which it is.
+- `blinux-console-speech enable` turns on espeakup on the text consoles. It speaks whether anyone is logged in or not, without taking the sound card from the desktop. `disable` turns it off and `status` tells you which it is.
 - `blinux-aster-setup` builds AsTeR's DECtalk voice on your computer, after explaining DECtalk's licence and asking first.
 - `blinux-drivers` switches between open source, NVIDIA and NVIDIA with CUDA graphics, without reinstalling.
 - `blinux-dotfiles` clones the repository into `~/.dotfiles` and links it into place, moving any file it replaces aside as `NAME.blinux-backup`.

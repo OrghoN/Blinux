@@ -301,7 +301,7 @@ sudo dd if="$(ls -t out/blinux-*.iso | head -n 1)" of=/dev/sdX bs=4M status=prog
 - [ ] The live system speaks from boot.
 - [ ] Orca speaks at the GDM login screen, then keeps speaking after you log in. There should be no gap, and the sound card shouldn't go missing.
 - [ ] Orca uses the rate and voice from `clients/00-blinux.conf`.
-- [ ] After installing, run `sudo blinux-console-speech enable`, then log out and back in once. Press Ctrl+Alt+F3: espeakup should speak the console. Press Ctrl+Alt+F1 or F2 to go back: Orca should speak again. (With nobody logged in, console speech is silent: it speaks through your session's sound. See [vm-tests-log.md](vm-tests-log.md#6-console-speech-didnt-work-in-three-ways).)
+- [ ] After installing, run `sudo blinux-console-speech enable`, then press Ctrl+Alt+F3: espeakup should read the login prompt. Press Ctrl+Alt+F2 (or F1) to go back: Orca should speak again. Then log out of the desktop and press Ctrl+Alt+F3 again: espeakup should still speak, with nobody logged in. Reboot, and before logging in, try Ctrl+Alt+F3 once more.
 
 **8c. Log the services.** Do this on that machine. Clone this repository there, or copy `scripts/logged.sh` into an empty folder, and run from that folder:
 

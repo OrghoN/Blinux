@@ -191,12 +191,19 @@ How each speech path reaches the speakers:
 - **Emacspeak → espeak server (`servers/native-espeak`) → libespeak-ng → PulseAudio** (user session; espeak-ng's pcaudiolib tries Pulse first).
 - **espeakup → ALSA.** This is the hard one: espeakup runs as root, before and outside any user's PulseAudio.
   - *Live ISO:* no PulseAudio runs, so espeakup gets ALSA to itself. This is the stock Arch ISO behaviour and works as-is.
-  - *Installed system:* matches the author's machine, so espeakup is **off by default** and Orca handles speech once GDM is up. Opt-in console speech is provided by `blinux-console-speech enable --user NAME` (the installer passes the user it creates), which:
-    1. Adds an `espeakup.service.d/10-blinux-pulse.conf` drop-in that points espeakup at that user's own PulseAudio socket, `PULSE_SERVER=unix:/run/user/UID/pulse/native`, with `PULSE_COOKIE` set to the user's cookie. An `ExecStartPre` creates the cookie as the user first: espeakup starts at boot, and as root PulseAudio's library would otherwise create `~/.config/pulse` owned by root, which stops the user's own PulseAudio.
-    2. Adds the user to the `audio` group. On a text console the desktop session isn't the active one, and logind removes its access to the sound card; the group keeps it, so the user's PulseAudio, and espeakup through it, keep working.
-    3. Enables `espeakup.service`.
+  - *Installed system:* matches the author's machine, so espeakup is **off by default** and Orca handles speech once GDM is up. Opt-in console speech is provided by `blinux-console-speech enable`. It speaks on the text consoles whether anyone is logged in or not. espeakup runs as root, and must never keep the sound card from a desktop's PulseAudio, so `blinux-espeakup-router.service` moves it to whoever has the card, following the session in front on seat0:
+    - **A session whose user's PulseAudio is running:** espeakup speaks through that PulseAudio, which has the card while its session is in front. It authenticates with a root-owned copy of the user's cookie, in `/run/blinux`.
+    - **No session in front** (a console at its login prompt, with nobody logged in), or a console session with no PulseAudio: espeakup speaks straight to the card. Every PulseAudio has let go of it, since none of their sessions is in front. ALSA's default device is PulseAudio when `pulseaudio-alsa` is installed, so on this route espeakup's `HOME` is `/usr/share/blinux/espeakup-alsa`, whose `.asoundrc` makes `default` the card's own device.
+    - **A desktop or login screen whose PulseAudio isn't running yet:** espeakup is stopped, so that PulseAudio can take the card. Orca speaks there.
 
-    Tested in QEMU (the `console-speech` install case): speech on tty3 after leaving the desktop, then speech on the desktop again. Two earlier designs failed there: a shared socket opened from `/etc/pulse/default.pa.d/` was taken by GDM's greeter, whose PulseAudio loads the same drop-ins; and without the `audio` group, tty3 was silent. With the user not logged in at all, console speech has nothing to speak through. *Still to confirm on real hardware.*
+    The router restarts espeakup on each change, by systemd's signals from logind. It then reads out the console's current line, through speakup's `synth_direct`, since the announcement speakup makes on a console switch comes before espeakup has restarted. `enable` writes the espeakup drop-in that reads the router's choice from `/run/blinux/espeakup.env`, with a 2-second stop timeout, and enables the router. espeakup itself stays disabled, because at boot, on the card, it would keep the card from the login screen's PulseAudio.
+
+    Tested in QEMU, in each state: a console with nobody logged in since boot, the desktop, a console while logged in, back to the desktop, a console after logging out, and the desktop after logging in again ([log](vm-tests-log.md#12-console-speech-with-nobody-logged-in)). Three earlier designs failed there:
+    - a shared socket from `/etc/pulse/default.pa.d/`, which GDM's greeter took first
+    - espeakup always on the card, which silenced the desktop afterwards
+    - espeakup always through the user's PulseAudio, with the user in `audio`, which was silent with nobody logged in
+
+    *Still to confirm on real hardware.* On a machine whose first sound card is HDMI, the card's own default device may be the wrong output.
 - **GDM greeter:** GDM's own user session starts its own PulseAudio. Orca at the greeter speaks through that one. On login, logind switches the seat and the user's PulseAudio takes over the device. Test this hand-off explicitly.
 
 `blinux-config` ships these configs. The installer runs `alsactl store` after unmuting and setting the default volume, so the first boot is never silent.

@@ -4,7 +4,7 @@ As of 2026-12-05, after the QEMU tests were run and fixed, described in [vm-test
 
 ## In one paragraph
 
-Every package builds and passes its smoke test, and the ISO builds, locally and in CI. Every QEMU test that has run since the fixes passes: the live system, six of the eight install cases on UEFI and BIOS, the console speech hand-off, and the accessibility tests. They ran against your ISO from 2026-12-04, with the fixed installer copied in at test time, and the optional stacks served from your local repository. Getting there took fixes to the installer (base install conflicts, offline keyring, offline graphics, its log), a redesign of console speech, and fixes to the tests. All of it is pushed. What's not done: the ISO itself still has the old installer, until you rebuild the packages and the ISO, which need sudo. Where to publish the 3588 MiB ISO is decided: Cloudflare R2, with checksums and signatures on GitHub. One decision is still yours: console speech with nobody logged in.
+Every package builds and passes its smoke test, and the ISO builds, locally and in CI. Every QEMU test that has run since the fixes passes: the live system, six of the eight install cases on UEFI and BIOS, the console speech hand-off, and the accessibility tests. They ran against your ISO from 2026-12-04, with the fixed installer copied in at test time, and the optional stacks served from your local repository. Getting there took fixes to the installer (base install conflicts, offline keyring, offline graphics, its log), a redesign of console speech, and fixes to the tests. All of it is pushed. What's not done: the ISO itself still has the old installer, until you rebuild the packages and the ISO, which need sudo. Where to publish the 3588 MiB ISO is decided: Cloudflare R2, with checksums and signatures on GitHub. Console speech now works with nobody logged in too, tested in QEMU on a copy of the `console-speech` install.
 
 ## Git
 
@@ -25,7 +25,7 @@ Every package builds and passes its smoke test, and the ISO builds, locally and 
 | Installer (`blinux-install`) | **Installs**, online and offline, UEFI and BIOS, encrypted, and with all stacks; NVIDIA + CUDA still running | The QEMU runs below, with the installer from this checkout copied into the live system. |
 | QEMU tests, live and install (`make test-iso`) | **Pass**, except the two `[blinux]` cases still to confirm | `logs/34-overlay-all-offline-cases.log` (`minimal`, `encrypted`, `bios`, `console-speech` and `offline`, on UEFI and BIOS: 30 passed), and `logs/44-overlay-localrepo-stacks.log` (`all-stacks` installed, then its first boot failed on a test fixture, now fixed, to rerun; `nvidia-cuda` still running). |
 | Accessibility tests (`make test-a11y`) | **Pass**, 4 of 4 | `logs/41-overlay-a11y.log`. |
-| Console speech | Works on a TTY, then on the desktop again, in QEMU | The `console-speech` case. Silent with nobody logged in: a decision below. |
+| Console speech | Works on a TTY logged in or not, and on the desktop afterwards, in QEMU | A copy of the `console-speech` install, in every state ([log](vm-tests-log.md#12-console-speech-with-nobody-logged-in)). The `console-speech` case itself now checks after a logout too, and hasn't run with it yet. |
 | Real hardware, DECtalk for AsTeR | Not started | Steps 8 and 9. |
 | Signing key, signed repository | Not started | Step 6. Until then `blinux-keyring` isn't built, `testing-repo` fails, and the `[blinux]` cases need `BLINUX_TEST_REPO`. |
 | Release | Not started | Step 12. The ISO is hosted on Cloudflare R2 (step 10 sets it up); `scripts/publish-iso.sh` has 5 unit tests, but no real upload has run yet. |
@@ -76,16 +76,9 @@ The ISO is 3588 MiB, over GitHub's 2 GiB limit for one release file, and about 1
 - **Cost:** none within R2's free tier, 10 GB of storage, and downloads are free. `scripts/publish-iso.sh` keeps the two newest releases, about 7 GiB, and `release.yml` stops above 4.5 GiB, where two no longer fit.
 - **Trust:** the signatures and checksums are on GitHub, so the ISO host can't change the ISO unnoticed.
 - **What's left:** creating the bucket, the token and the GitHub settings: [step 10](next-steps.md#10-set-up-iso-hosting-on-cloudflare-r2).
+- **The alternatives** that were compared, SourceForge, Internet Archive, Backblaze B2 and others, are in [iso-hosting.md](iso-hosting.md).
 - **Limits:** older releases' ISOs are deleted from the bucket; their checksums stay on GitHub. The free `r2.dev` address is rate-limited; a custom domain on Cloudflare removes that, and only changes `R2_PUBLIC_URL`.
 
-### Console speech with nobody logged in
+### Decided: console speech with nobody logged in
 
-`blinux-console-speech enable` makes espeakup speak through the user's own PulseAudio ([why](vm-tests-log.md#6-console-speech-didnt-work-in-three-ways)). So console speech works on a TTY while that user is logged in, but not with nobody logged in: before the first login, or after logging out of the desktop. On the live ISO this doesn't arise: espeakup speaks straight to the sound card there, and there's no desktop.
-
-The options:
-
-1. **Keep it as it is.** Orca speaks at the GDM login screen, so a user can always log in by ear; console speech is for TTYs within a session. It's tested, and it doesn't fight Orca for the sound card.
-2. **A system-wide PulseAudio for espeakup alone,** used when the user has no session. More moving parts, and PulseAudio discourages system mode. Two servers could again fight over the card.
-3. **espeakup straight to the card (ALSA)** when nobody is logged in, switched over by a logind hook. Speech then works with nobody logged in, but the switch has to be right every time, or the desktop goes silent: that's what happened in the QEMU test when espeakup held the card.
-
-My recommendation is 1, and to say it plainly in the docs, which the README now does. Revisit if you find you need a talking TTY with nobody logged in, for example for recovery; the live ISO covers that too.
+You asked for console speech with nobody logged in, and it's done: `blinux-espeakup-router.service` moves espeakup between the PulseAudio of the session in front and the sound card itself ([how](build-plan.md#5-audio-and-speech), [tests](vm-tests-log.md#12-console-speech-with-nobody-logged-in)). What's left is to listen to it on real hardware, in step 8, especially on a machine whose first sound card is HDMI.

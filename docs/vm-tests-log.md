@@ -72,7 +72,7 @@ What was wrong with the original:
 
 **Fix:** `blinux-console-speech enable --user NAME` writes one espeakup drop-in for that user, adds them to `audio`, removes the old `/etc/pulse` drop-in if present, and enables espeakup. `disable` undoes it, including the group. The installer passes the user it creates; on a running system `SUDO_USER` is the default. The two template files in `config/usr/share/blinux/console-speech/` are gone. Seven unit tests cover it. The design notes in [build-plan.md](build-plan.md#5-audio-and-speech) are updated.
 
-**A limit this leaves:** console speech goes through the user's PulseAudio, so with the user not logged in at all, for example at a text console after logging out of the desktop, espeakup has nothing to speak through. The alternative, speaking straight to the card, silenced the desktop. That's a decision for you, in [repo-state.md](repo-state.md#decisions-waiting-on-you).
+**A limit this left:** with nobody logged in, console speech had nothing to speak through. You asked for speech then too: [section 12](#12-console-speech-with-nobody-logged-in) replaces this design.
 
 ## 7. The GDM greeter check was too tight
 
@@ -107,6 +107,39 @@ I checked both fixes on the installed `all-stacks` disk: no wizard, and the harn
 ## 11. Hosting the ISO
 
 You chose Cloudflare R2 for the ISO, with the checksums and signatures on the GitHub release. `release.yml` now uploads the signed ISO with the new `scripts/publish-iso.sh` (5 unit tests), checks that the public copy is the right size, and keeps the two newest releases in the bucket, inside R2's free 10 GB. The draft release links to the ISO and carries `sha256sums`, `b2sums`, the two signatures and the checklist. The 2 GiB size check is now a 4.5 GiB one, and the README explains downloading and verifying. Setting up the bucket and credentials is [step 10](next-steps.md#10-set-up-iso-hosting-on-cloudflare-r2).
+
+## 12. Console speech with nobody logged in
+
+You asked for console speech with nobody logged in. Section 6's design couldn't do that: espeakup spoke only through the user's PulseAudio. Speaking straight to the card works with nobody logged in, but espeakup holding the card had silenced the desktop. So `blinux-espeakup-router.service` now switches espeakup to whoever has the card, following the session in front on seat0:
+
+- the PulseAudio of the session in front, when it's running
+- straight to the card when no session is in front, or a console session has no PulseAudio
+- stopped on a desktop or login screen whose PulseAudio is about to start
+
+The user is no longer added to `audio`: their PulseAudio must let go of the card when their session leaves the screen.
+
+Three more problems came up in QEMU on the way, on a copy of the `console-speech` install:
+
+- **espeakup was silent on the card.** With `pulseaudio-alsa` installed, ALSA's default device is PulseAudio. On this route there's none, so espeakup's `HOME` there holds an `.asoundrc` that makes `default` the card's own device. Typed letters were then spoken (0.45 s, 0.30 s).
+- **The switch to a console wasn't announced.** speakup announces it straight away, before the router has restarted espeakup. The router now reads out the console's current line, the login prompt for example, through speakup's `synth_direct`.
+- **The router could hang for 90 seconds.** espeakup connected to a PulseAudio whose session had just left the screen sometimes ignored SIGTERM, and `systemctl restart` waited out systemd's default stop timeout. The drop-in now sets `TimeoutStopSec=2`.
+
+Then every state, in one run (the numbers from a second run, which added the Tab presses, are within 0.05 s of the first):
+
+| State | Speech |
+| --- | --- |
+| tty3, nobody logged in since boot | 1.40 s |
+| Back on the login screen, after pressing Tab | 1.15 s |
+| The desktop | 1.15 s |
+| tty3, while logged in | 1.35 s |
+| Back on the desktop | 1.50 s, then 1.15 s from `spd-say` |
+| tty3, after logging out | 1.40 s |
+| Back on the login screen, after pressing Tab | 1.20 s |
+| The desktop, after logging in again | 1.15 s |
+
+The full output is in `logs/51-console-speech-states.log`. Orca on the login screen says nothing when you switch back to it, but speaks at the next focus change. Whether the earlier designs differed here wasn't measured.
+
+The `console-speech` QEMU case now also logs out and checks tty3, and checks that the router, not espeakup, is enabled. Ten unit tests cover `blinux-console-speech` and the router's choice in each state.
 
 ## CI
 
