@@ -124,7 +124,7 @@ All 12 steps of the plan's "Suggested order of work" are implemented, in 13 comm
 - **Wayland:** `/usr/lib/environment.d/50-blinux-wayland.conf` sets `QT_QPA_PLATFORM=wayland;xcb`, `MOZ_ENABLE_WAYLAND` and Qt's AT-SPI switches.
 - **Shell and sudo:** the `/etc/skel` zsh setup (system oh-my-zsh, no theme, a plain prompt, `SINGLE_LINE_ZLE` on the console), a yay config with no menus, and a sudoers drop-in for `wheel`.
 - **Emacs:** a `site-start.el` that loads `site-start.d/*.el`.
-- **Console speech templates:** `blinux-console-speech enable` writes a PulseAudio drop-in, which loads `module-native-protocol-unix auth-anonymous=1 socket=/tmp/blinux-pulse.sock`, and an espeakup drop-in setting `PULSE_SERVER=unix:/tmp/blinux-pulse.sock`. It then enables espeakup.
+- **Console speech templates:** `blinux-console-speech enable` writes a PulseAudio drop-in, which loads `module-native-protocol-unix auth-anonymous=1 socket=/tmp/blinux-pulse.sock`, and an espeakup drop-in setting `PULSE_SERVER=unix:/tmp/blinux-pulse.sock`. It then enables espeakup. *Replaced after the QEMU tests showed it silent on a TTY: espeakup now speaks through the user's own PulseAudio, and the user joins the `audio` group. See [vm-tests-log.md](vm-tests-log.md#6-console-speech-didnt-work-in-three-ways).*
 
 **5. Installer** (`c76a346`)
 

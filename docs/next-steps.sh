@@ -9,39 +9,37 @@ exit 0
 # ---- Once in every new terminal
 source scripts/logged.sh
 
-# ---- 1. Push, and follow CI
-logged 01-push.log git push
+# ---- 1. Follow CI (Claude pushed; check the newest ci run passed)
 logged 01-git.log git status -sb
-# wait about 15 seconds, so the new CI run exists
-logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 logged 01-ci-runs.log gh run list --limit 10
+# only if the newest ci run is still in_progress:
+logged 01-ci-watch.log gh run watch "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 # only if the newest ci run failed:
 logged 01-ci-failed.log gh run view "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --log-failed
 # only if it failed on a download that couldn't connect:
 logged 01-ci-rerun.log gh run rerun "$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --failed
 
-# ---- 2. Fast checks
+# ---- 2. Fast checks (Claude ran them at 1cd36e4: optional)
 logged 02-lint.log make lint STRICT=1
 logged 02-unit.log make unit
 logged 02-unit-root.log unshare --map-root-user --map-auto bats -r tests/unit
 logged 02-harness.log make test-harness PYTEST=".venv/bin/python -m pytest"
 
-# ---- 3. Rebuild the packages and test them (passed at 01b1305: skip unless asked)
+# ---- 3. Rebuild the packages and test them (sudo)
 logged 03-repo.log sudo scripts/build-repo.sh
 logged 03-repo-files.log ls repo/x86_64
-logged 03-smoke-tools.log sudo tests/packages/smoke.sh blinux-tools
 logged 03-packages-tests.log make packages-tests
 
-# ---- 4. Build the ISO (passed at 01b1305, 3588 MiB: skip unless asked)
+# ---- 4. Build the ISO (sudo)
 logged 04-disk.log df -h . /var/cache/pacman/pkg
 logged 04-iso.log make iso
 logged 04-iso-size.log ls -l --block-size=M out/
 
-# ---- 5. QEMU tests (the first one, 30-60 min, must pass before the other two)
+# ---- 5. QEMU tests on the new ISO (the first, 30-60 min, must pass before the others)
 logged 05-test-iso-minimal.log make test-iso CASES=minimal FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"
-logged 05-artifacts.log ls -lR tests/integration/artifacts/
-logged 05-test-iso.log make test-iso PYTEST=".venv/bin/python -m pytest"
+BLINUX_TEST_REPO=repo/x86_64 logged 05-test-iso.log make test-iso PYTEST=".venv/bin/python -m pytest"
 logged 05-test-a11y.log make test-a11y PYTEST=".venv/bin/python -m pytest"
+logged 05-artifacts.log ls -lR tests/integration/artifacts/
 
 # ---- 6a. Signing key (secrets are not logged; change the email first)
 BLINUX_EMAIL="you@example.org"
@@ -76,6 +74,9 @@ git add keys/blinux.asc keys/blinux-trusted tools/lib/install.sh
 git commit -m "Signing key, and require signatures from [blinux]"
 logged 07-push.log git push
 logged 07-ci-runs.log gh run list --limit 5
+# once testing-repo passes: the [blinux] cases against the signed, published repo
+logged 07-iso.log make iso
+logged 07-test-iso-stacks.log make test-iso CASES="all-stacks nvidia-cuda" FIRMWARE=uefi PYTEST=".venv/bin/python -m pytest"
 
 # ---- 8a. Write the ISO to a USB stick (replace sdX: everything on it is erased)
 logged 08-lsblk.log lsblk -o NAME,SIZE,MODEL,TRAN
@@ -92,7 +93,23 @@ logged 08-services.log systemctl --user status pulseaudio speech-dispatcher --no
 logged 09-install-aster.log sudo pacman -S blinux-aster
 logged 09-aster-setup.log blinux-aster-setup
 
-# ---- 10. Decide where the ISO is published: no commands, see the doc
+# ---- 10. ISO hosting on Cloudflare R2 (first create the bucket and token: see the doc)
+REPO=OrghoN/Blinux
+gh secret set R2_ACCOUNT_ID --env release --repo "$REPO"
+gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
+gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
+gh variable set R2_BUCKET --env release --repo "$REPO" --body blinux-iso
+gh variable set R2_PUBLIC_URL --env release --repo "$REPO" --body "https://pub-<id>.r2.dev"
+logged 10-secrets.log gh secret list --env release --repo "$REPO"
+logged 10-variables.log gh variable list --env release --repo "$REPO"
+# 10d. a test upload (read -rs asks for each value without showing it)
+sudo pacman -S --needed aws-cli-v2
+read -rs R2_ACCOUNT_ID; read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
+export R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET=blinux-iso R2_PUBLIC_URL="https://pub-<id>.r2.dev"
+mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig
+KEEP=100 logged 10-upload-test.log scripts/publish-iso.sh upload-test /tmp/r2-test
+AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=auto \
+  aws s3 rm --recursive "s3://blinux-iso/releases/upload-test/" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
 
 # ---- 11. Protect main (only once packages, iso and integration-smoke have passed in CI)
 REPO=OrghoN/Blinux

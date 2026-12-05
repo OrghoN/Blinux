@@ -55,12 +55,19 @@ make iso
 
 `make repo` runs `scripts/build-repo.sh`, which builds every Blinux package in a clean chroot and writes them to `repo/x86_64`. `make iso` runs `scripts/build-iso.sh`, which writes the ISO and its checksums to `out/`.
 
-Released ISOs come with a signature. To check a downloaded one:
+## Downloading a release
+
+The ISO is about 3.5 GiB, over GitHub's 2 GiB limit for one file, so it's hosted on Cloudflare R2. Each [GitHub release](https://github.com/OrghoN/Blinux/releases) links to its ISO, and carries the files that prove the download genuine: `sha256sums`, and the signatures `blinux-*.iso.sig` and `sha256sums.sig`. The ISO's link is in the release notes.
+
+Put the ISO and those three files in one folder, import the signing key once, then check both:
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/OrghoN/Blinux/main/keys/blinux.asc | gpg --import
 gpg --verify blinux-*.iso.sig
-sha256sum -c sha256sums
+gpg --verify sha256sums.sig && sha256sum -c sha256sums
 ```
+
+Both `gpg` lines must say `Good signature`, and `sha256sum` must say `OK`. The signatures and checksums come from GitHub, not from the ISO's host, so a tampered ISO fails them. Only the two newest releases' ISOs are kept for download.
 
 ## Writing the USB stick
 
@@ -120,7 +127,7 @@ blinux-aster-setup
 blinux-dotfiles --url https://github.com/OrghoN/.dotfiles
 ```
 
-- `blinux-console-speech enable` turns on espeakup on the text consoles. `disable` turns it off and `status` tells you which it is.
+- `blinux-console-speech enable` turns on espeakup on the text consoles. It speaks through your desktop's sound, so it works once you've logged in, and from the next login on. `disable` turns it off and `status` tells you which it is.
 - `blinux-aster-setup` builds AsTeR's DECtalk voice on your computer, after explaining DECtalk's licence and asking first.
 - `blinux-drivers` switches between open source, NVIDIA and NVIDIA with CUDA graphics, without reinstalling.
 - `blinux-dotfiles` clones the repository into `~/.dotfiles` and links it into place, moving any file it replaces aside as `NAME.blinux-backup`.
@@ -192,7 +199,7 @@ When a QEMU test fails, its serial log, recorded audio and screenshots are in `t
 
 ## Releases and package repositories
 
-- **Releases:** pushing a version tag builds and signs everything, tests the exact ISO, and creates a draft release. The draft is published once the manual checklist passes.
+- **Releases:** pushing a version tag builds and signs everything, tests the exact ISO, uploads it to Cloudflare R2 (`scripts/publish-iso.sh`), and creates a draft GitHub release with the checksums, signatures and the ISO's link. The draft is published once the manual checklist passes.
 - **Stable repository:** `[blinux]` is served from GitHub Releases. Installed systems already have it in `/etc/pacman.d/blinux.conf`.
 - **Testing repository:** every change to `main` is published to `[blinux-testing]`. To try it, add this to `/etc/pacman.conf`:
 
