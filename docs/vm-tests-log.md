@@ -141,7 +141,6 @@ The full output is in `logs/51-console-speech-states.log`. Orca on the login scr
 
 The `console-speech` QEMU case now also logs out and checks tty3, and checks that the router, not espeakup, is enabled. Ten unit tests cover `blinux-console-speech` and the router's choice in each state.
 
-
 ## 13. NVIDIA on UEFI stopped the install
 
 The first `nvidia-cuda` run (`logs/44-overlay-localrepo-stacks.log`) downloaded CUDA for 23 minutes, then stopped at step 8 of 11 with `grub-mkconfig: /boot/grub/grub.cfg.new: No such file or directory`. UEFI installs boot with systemd-boot, but the `grub` package is installed too, so `/etc/default/grub` exists. The NVIDIA setup added `nvidia_drm.modeset=1` there and then rebuilt GRUB's config, though GRUB was never set up as the boot loader. It would have stopped every real UEFI install that chose NVIDIA, and `blinux-drivers` on such a system too. It now rebuilds GRUB's config only when `/boot/grub` exists. A unit test fails on the old code. Committed as `acbdc85`. With that and the p10k fix, both cases passed (`logs/50-overlay-localrepo-stacks.log`: 2 passed, in 38 minutes).
