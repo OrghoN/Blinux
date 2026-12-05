@@ -177,7 +177,7 @@ Several audio systems coexist on the author's machine (checked 2026-11-25). Blin
 | Component | Role on the author's machine | Blinux default |
 |-----------|------------------------------|----------------|
 | `pulseaudio` (+ `pulseaudio-alsa`, `pulseaudio-bluetooth`) | **The** sound server (`pactl info` → `Server Name: pulseaudio`), per-user, socket-activated | Same. Owns the sound card in every graphical session |
-| `pipewire` + `pipewire-media-session` | Running, but only for screen capture and camera/video (GNOME screencast, portals). No audio role | Same. **Don't** install `pipewire-pulse` or `wireplumber`: `pipewire-pulse` conflicts with `pulseaudio`, and two audio servers would fight over the device |
+| `pipewire` + `pipewire-media-session` | Running, but only for screen capture and camera/video (GNOME screencast, portals). No audio role | Same. **Don't** install `pipewire-pulse` or `wireplumber`: `pipewire-pulse` conflicts with `pulseaudio`, and two audio servers would fight over the device. Arch's packages `pulse-native-provider` and `pipewire-session-manager` pull those two in by name, so the installer names `pulseaudio` and `pipewire-media-session` ahead of `blinux-base` (`packages/providers.txt`) |
 | `jack2` | Installed for pro-audio apps; not running | Optional, pulled in by apps that need it |
 | `alsa-lib`, `alsa-plugins`, `alsa-ucm-conf` | ALSA's default device is routed into PulseAudio by `pulseaudio-alsa` | Same |
 | `sof-firmware` | Needed by this machine's audio chip (`skl_hda_dsp_generic`, Intel SOF) | Always installed. Without it, many modern Intel laptops have **no sound at all**, so no speech |
@@ -191,12 +191,12 @@ How each speech path reaches the speakers:
 - **Emacspeak → espeak server (`servers/native-espeak`) → libespeak-ng → PulseAudio** (user session; espeak-ng's pcaudiolib tries Pulse first).
 - **espeakup → ALSA.** This is the hard one: espeakup runs as root, before and outside any user's PulseAudio.
   - *Live ISO:* no PulseAudio runs, so espeakup gets ALSA to itself. This is the stock Arch ISO behaviour and works as-is.
-  - *Installed system:* matches the author's machine, so espeakup is **off by default** and Orca handles speech once GDM is up. Opt-in console speech is provided by `blinux-console-speech enable`, which:
-    1. Adds a PulseAudio drop-in (`/etc/pulse/default.pa.d/10-blinux-espeakup.pa`) that loads `module-native-protocol-unix auth-anonymous=1 socket=/tmp/blinux-pulse.sock`, so root's espeakup can play through the logged-in user's server.
-    2. Adds an `espeakup.service.d/pulse.conf` drop-in with `Environment=PULSE_SERVER=unix:/tmp/blinux-pulse.sock`, so speech goes through PulseAudio instead of opening the hardware directly.
+  - *Installed system:* matches the author's machine, so espeakup is **off by default** and Orca handles speech once GDM is up. Opt-in console speech is provided by `blinux-console-speech enable --user NAME` (the installer passes the user it creates), which:
+    1. Adds an `espeakup.service.d/10-blinux-pulse.conf` drop-in that points espeakup at that user's own PulseAudio socket, `PULSE_SERVER=unix:/run/user/UID/pulse/native`, with `PULSE_COOKIE` set to the user's cookie. An `ExecStartPre` creates the cookie as the user first: espeakup starts at boot, and as root PulseAudio's library would otherwise create `~/.config/pulse` owned by root, which stops the user's own PulseAudio.
+    2. Adds the user to the `audio` group. On a text console the desktop session isn't the active one, and logind removes its access to the sound card; the group keeps it, so the user's PulseAudio, and espeakup through it, keep working.
     3. Enables `espeakup.service`.
 
-    With no one logged in, espeakup falls back to plain ALSA. *This is a design to try out, not something already shown to work: confirm it on real hardware before making it the default.*
+    Tested in QEMU (the `console-speech` install case): speech on tty3 after leaving the desktop, then speech on the desktop again. Two earlier designs failed there: a shared socket opened from `/etc/pulse/default.pa.d/` was taken by GDM's greeter, whose PulseAudio loads the same drop-ins; and without the `audio` group, tty3 was silent. With the user not logged in at all, console speech has nothing to speak through. *Still to confirm on real hardware.*
 - **GDM greeter:** GDM's own user session starts its own PulseAudio. Orca at the greeter speaks through that one. On login, logind switches the seat and the user's PulseAudio takes over the device. Test this hand-off explicitly.
 
 `blinux-config` ships these configs. The installer runs `alsactl store` after unmuting and setting the default volume, so the first boot is never silent.
@@ -236,7 +236,7 @@ It depends on the accessibility and desktop package lists and installs:
 - `/etc/dconf/db/local.d/00-blinux`: the same for user sessions, plus sensible defaults (disable animations, larger cursor, high-contrast toggle bound).
 - `/etc/speech-dispatcher/speechd.conf` overrides: default module `espeak-ng`, output method `pulse`, a shared rate and voice.
 - `/etc/xdg/autostart/` entries only where dconf can't do the job.
-- The audio configs from "Audio and speech": the PulseAudio drop-in, the `espeakup` drop-in, `/etc/environment.d/` Wayland variables, and the `blinux-console-speech` helper. espeakup stays disabled unless the user opts in.
+- The audio configs from "Audio and speech": the `espeakup` drop-in (written by `blinux-console-speech`), `/etc/environment.d/` Wayland variables, and the `blinux-console-speech` helper. espeakup stays disabled unless the user opts in.
 - `/etc/skel/.zshrc` with oh-my-zsh and an accessible theme (no powerline glyphs).
 - `/etc/skel/.emacs.d/` or a site-start file that loads Emacspeak.
 - The default shell for new users is set by the installer (`useradd -s /usr/bin/zsh`).
@@ -386,7 +386,7 @@ bats-core tests in `tests/unit/`, with fixtures in `tests/fixtures/`:
 - **Microcode** detection from `/proc/cpuinfo` fixtures.
 - **Disk listing**: fake `lsblk -J` output is read aloud in the right order, and the double-confirmation can't be skipped.
 - **Offline mode**: with no network, the installer skips optional stacks and drivers and prints the spoken warning text.
-- **`blinux-console-speech`**: run against a temporary root (`DESTDIR`). `enable` writes the PulseAudio and espeakup drop-ins and `disable` removes them. Both are idempotent.
+- **`blinux-console-speech`**: run against a temporary root (`DESTDIR`). `enable` writes the espeakup drop-in for the given user and adds them to the `audio` group; `disable` undoes both. Both are idempotent.
 - **`blinux-drivers`**: switching mesa → NVIDIA → NVIDIA + CUDA → mesa edits the kernel command line, `mkinitcpio.conf` and the pacman hook correctly each way.
 - **Dotfiles hook**: clones from a local bare-repo fixture and runs its bootstrap as the new user, never as root.
 

@@ -72,7 +72,6 @@ check_ini() {
         {print f ": not a key, section or comment: " $0; bad=1}
         END {exit bad}' "$1" >&2 || err "$1 is malformed"
 }
-check_ini config/usr/share/blinux/console-speech/espeakup-pulse.conf
 sed -n "/write_file \"\$NVIDIA_HOOK\" <<'EOF'/,/^EOF/p" tools/lib/drivers.sh | sed '1d;$d' >"$tmp/nvidia.hook"
 check_ini "$tmp/nvidia.hook"
 

@@ -2,18 +2,28 @@
 # blinux-console-speech: turn espeakup console speech on or off.
 #
 # Usage:
-#   blinux-console-speech enable|disable|status [--root DIR] [--no-systemctl]
+#   blinux-console-speech enable|disable|status [--user NAME] [--root DIR] [--no-systemctl]
 #
 # By default Blinux matches the author's machine: espeakup is off, and Orca
-# speaks once GDM is up. "enable" makes espeakup speak on the text consoles too,
-# routed through the logged-in user's PulseAudio so it doesn't fight PulseAudio
-# for the sound card:
-#   1. /etc/pulse/default.pa.d/10-blinux-espeakup.pa opens a shared socket
-#   2. /etc/systemd/system/espeakup.service.d/10-blinux-pulse.conf points
-#      espeakup at that socket
+# speaks once GDM is up. "enable" makes espeakup speak on the text consoles
+# too. espeakup runs as root, so it would fight the user's PulseAudio for the
+# sound card; instead it speaks through that PulseAudio:
+#   1. /etc/systemd/system/espeakup.service.d/10-blinux-pulse.conf points
+#      espeakup at the user's own PulseAudio socket, /run/user/UID/pulse/native,
+#      with the user's cookie to authenticate, which it creates first as the
+#      user (as root, PulseAudio's library would create it owned by root)
+#   2. the user joins the audio group. On a text console their desktop session
+#      is no longer the active one, and logind takes its access to the sound
+#      card away, so their PulseAudio, and espeakup through it, went silent.
+#      The group keeps that access.
 #   3. espeakup.service is enabled
-# With nobody logged in, the socket doesn't exist and espeak-ng falls back to ALSA.
+# QEMU tests showed what this replaced failing: a shared socket that every
+# PulseAudio opened from /etc/pulse/default.pa.d, so GDM's greeter took it
+# first; and no audio group, so tty3 was silent. This design speaks on tty3
+# and again on the desktop afterwards. With the user not logged in at all,
+# there is nothing to speak through: console speech starts with their session.
 #
+# --user NAME     whose PulseAudio espeakup speaks through (default: $SUDO_USER)
 # --root DIR      operate on a system mounted at DIR (the installer uses /mnt)
 # --no-systemctl  only write files (used by tests)
 set -euo pipefail
@@ -27,10 +37,12 @@ else
     source /usr/lib/blinux/common.sh
 fi
 
-PULSE_DROPIN=/etc/pulse/default.pa.d/10-blinux-espeakup.pa
 UNIT_DROPIN=/etc/systemd/system/espeakup.service.d/10-blinux-pulse.conf
+# The earlier design's shared-socket drop-in: removed when found.
+OLD_PULSE_DROPIN=/etc/pulse/default.pa.d/10-blinux-espeakup.pa
 USE_SYSTEMCTL=1
 cmd=""
+user="${SUDO_USER:-}"
 
 while (($#)); do
     case "$1" in
@@ -40,6 +52,10 @@ while (($#)); do
             ;;
         --root)
             ROOT="$2"
+            shift 2
+            ;;
+        --user)
+            user="$2"
             shift 2
             ;;
         --no-systemctl)
@@ -55,9 +71,6 @@ while (($#)); do
 done
 [[ -n "$cmd" ]] || die "say enable, disable or status (try --help)"
 
-# Templates ship in blinux-config, inside the target root.
-share="${BLINUX_SHARE:-$(rootpath /usr/share/blinux)}"
-
 systemctl_() {
     ((USE_SYSTEMCTL)) || return 0
     if [[ "$ROOT" == / ]]; then
@@ -67,17 +80,53 @@ systemctl_() {
     fi
 }
 
+# root_args: usermod/gpasswd options for --root.
+root_args() {
+    [[ "$ROOT" == / ]] || printf '%s\n' --root "$ROOT"
+}
+
+# passwd_entry NAME: "UID HOME" of NAME, on this system or in --root.
+passwd_entry() {
+    if [[ "$ROOT" == / ]]; then
+        getent passwd "$1"
+    else
+        grep "^$1:" "$(rootpath /etc/passwd)"
+    fi | awk -F: '{print $3, $6}'
+}
+
 enable_speech() {
-    write_file "$PULSE_DROPIN" <"$share/console-speech/pulse-espeakup.pa"
-    write_file "$UNIT_DROPIN" <"$share/console-speech/espeakup-pulse.conf"
+    [[ -n "$user" && "$user" != root ]] ||
+        die "Say whose desktop console speech should go through: --user NAME."
+    local uid home args
+    read -r uid home < <(passwd_entry "$user") || true
+    [[ -n "${uid:-}" ]] || die "There is no user $user."
+    write_file "$UNIT_DROPIN" <<EOF
+# Written by "blinux-console-speech enable --user $user".
+# espeakup speaks through $user's PulseAudio, so it doesn't fight it for the
+# sound card. $user is in the audio group, so that PulseAudio keeps the card
+# on a text console too.
+[Service]
+Environment=PULSE_SERVER=unix:/run/user/$uid/pulse/native
+Environment=PULSE_COOKIE=$home/.config/pulse/cookie
+Environment="default_voice=en"
+# Make the cookie as $user before espeakup reads it. Otherwise the PulseAudio
+# library in espeakup, running as root, creates it and its folder owned by
+# root, and $user's own PulseAudio can't start.
+ExecStartPre=-/usr/bin/runuser -u $user -- /bin/sh -c 'umask 077 && mkdir -p $home/.config/pulse && { [ -s $home/.config/pulse/cookie ] || head -c 256 /dev/urandom >$home/.config/pulse/cookie; }'
+EOF
+    remove_file "$OLD_PULSE_DROPIN"
+    mapfile -t args < <(root_args)
+    runcmd usermod "${args[@]}" -aG audio "$user"
     if [[ "$ROOT" == / ]]; then
         systemctl_ daemon-reload
-        systemctl_ enable --now espeakup.service
+        systemctl_ enable espeakup.service
+        systemctl_ restart espeakup.service
     else
         systemctl_ enable espeakup.service
     fi
-    say "Console speech is on."
-    say "Log out and back in once, so PulseAudio opens the shared speech socket."
+    say "Console speech is on, through $user's sound."
+    [[ "$ROOT" == / ]] && say "Log out and back in once, so the new audio group takes effect."
+    return 0
 }
 
 disable_speech() {
@@ -86,14 +135,19 @@ disable_speech() {
     else
         systemctl_ disable espeakup.service
     fi
-    remove_file "$PULSE_DROPIN"
     remove_file "$UNIT_DROPIN"
+    remove_file "$OLD_PULSE_DROPIN"
+    if [[ -n "$user" && "$user" != root ]]; then
+        local args
+        mapfile -t args < <(root_args)
+        runcmd gpasswd "${args[@]}" -d "$user" audio >/dev/null 2>&1 || true
+    fi
     [[ "$ROOT" == / ]] && systemctl_ daemon-reload
     say "Console speech is off. Orca still speaks in the desktop."
 }
 
 status_speech() {
-    if [[ -f "$(rootpath "$UNIT_DROPIN")" && -f "$(rootpath "$PULSE_DROPIN")" ]]; then
+    if [[ -f "$(rootpath "$UNIT_DROPIN")" ]]; then
         say "Console speech is on."
     else
         say "Console speech is off."
