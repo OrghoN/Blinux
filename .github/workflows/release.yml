@@ -90,8 +90,9 @@ jobs:
       - name: Sign the ISO
         run: |
           cd out
-          for iso in blinux-*.iso; do gpg --batch --yes --detach-sign -u "$GPGKEY" "$iso"; done
-          gpg --batch --yes --detach-sign -u "$GPGKEY" sha256sums
+          # "!": this exact key, the primary, not its newest signing subkey.
+          for iso in blinux-*.iso; do gpg --batch --yes --detach-sign -u "$GPGKEY!" "$iso"; done
+          gpg --batch --yes --detach-sign -u "$GPGKEY!" sha256sums
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-iso

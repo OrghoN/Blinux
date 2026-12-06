@@ -16,7 +16,19 @@ printf 'allow-preset-passphrase\ndefault-cache-ttl 21600\nmax-cache-ttl 21600\n'
 gpgconf --kill gpg-agent || true
 
 printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
-GPGKEY="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+# The key to sign with: the primary key if its secret is here (the release
+# secret), otherwise the first signing subkey whose secret is (the testing
+# secret holds the subkey only). sign-repo.sh signs with exactly this one.
+# Field 15 is "#" when only a stub of the secret is present; field 12 holds
+# the key's own capabilities in lower case.
+GPGKEY="$(gpg --list-secret-keys --with-colons | awk -F: '
+    /^(sec|ssb):/ { usable = $15 != "#" && $2 !~ /[er]/ && $12 ~ /s/; next }
+    /^fpr:/ && usable { print $10; exit }
+    /^fpr:/ { usable = 0 }')"
+[[ -n "$GPGKEY" ]] || {
+    echo "error: SIGNING_KEY holds no usable signing key or subkey" >&2
+    exit 1
+}
 
 if [[ -n "${SIGNING_PASSPHRASE:-}" ]]; then
     preset="$(gpgconf --list-dirs libexecdir)/gpg-preset-passphrase"

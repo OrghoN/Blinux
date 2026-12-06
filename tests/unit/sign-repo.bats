@@ -51,6 +51,65 @@ verifies() { gpg --batch --verify "$1.sig" "$1" 2>/dev/null; }
     [ ! -e "$DIR/gone-1-1-any.pkg.tar.zst.sig" ]
 }
 
+# A testing subkey, as the real key has: a signing subkey, newer than the
+# primary. gpg -u PRIMARY alone signs with it.
+add_subkey() {
+    gpg --batch --passphrase '' --quick-add-key "$GPGKEY" ed25519 sign 1d 2>/dev/null
+    SUBKEY="$(gpg --with-colons --list-keys "$GPGKEY" | awk -F: '/^sub/ {s = 1} /^fpr/ && s {print $10; exit}')"
+    [ -n "$SUBKEY" ]
+}
+
+# signer FILE: the fingerprint of the (sub)key that signed FILE.sig.
+signer() { gpg --batch --status-fd 1 --verify "$1.sig" "$1" 2>/dev/null | awk '$2 == "VALIDSIG" {print $3}'; }
+
+@test "sign-repo signs with exactly the key it's given, not its newest subkey" {
+    add_subkey
+    run "$REPO/scripts/sign-repo.sh" "$DIR" </dev/null
+    [ "$status" -eq 0 ]
+    [ "$(signer "$DIR/a-1-1-any.pkg.tar.zst")" = "$GPGKEY" ]
+    [ "$(signer "$DIR/blinux.db")" = "$GPGKEY" ]
+    GPGKEY="$SUBKEY" run "$REPO/scripts/sign-repo.sh" "$DIR" </dev/null
+    [ "$status" -eq 0 ]
+    [ "$(signer "$DIR/a-1-1-any.pkg.tar.zst")" = "$SUBKEY" ]
+}
+
+@test "sign-repo re-signs packages that another key signed" {
+    # A release topped up from [blinux-testing]: those packages carry the
+    # testing subkey's signature, which expires with it.
+    add_subkey
+    GPGKEY="$SUBKEY" "$REPO/scripts/sign-repo.sh" "$DIR" </dev/null
+    run "$REPO/scripts/sign-repo.sh" "$DIR" </dev/null
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"signed 2, kept 0"* ]]
+    [ "$(signer "$DIR/b-1-1-any.pkg.tar.zst")" = "$GPGKEY" ]
+}
+
+@test "sign-repo wants a full fingerprint, and takes one in lower case or with a !" {
+    GPGKEY="${GPGKEY: -16}" run "$REPO/scripts/sign-repo.sh" "$DIR" </dev/null
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"full 40-character fingerprint"* ]]
+    GPGKEY="${GPGKEY,,}!" run "$REPO/scripts/sign-repo.sh" "$DIR" </dev/null
+    [ "$status" -eq 0 ]
+    [ "$(signer "$DIR/a-1-1-any.pkg.tar.zst")" = "$GPGKEY" ]
+}
+
+@test "import-key picks the primary key when its secret is there, else the signing subkey" {
+    add_subkey
+    local full sub
+    full="$(gpg --batch --armor --export-secret-keys "$GPGKEY")"
+    sub="$(gpg --batch --armor --export-secret-subkeys "$SUBKEY!")"
+    unset GITHUB_ENV
+    mkdir -m 700 "$BATS_TEST_TMPDIR/g1" "$BATS_TEST_TMPDIR/g2"
+    GNUPGHOME="$BATS_TEST_TMPDIR/g1" SIGNING_KEY="$full" run "$REPO/scripts/ci/import-key.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"GPGKEY=$GPGKEY"* ]]
+    GNUPGHOME="$BATS_TEST_TMPDIR/g1" gpgconf --kill gpg-agent
+    GNUPGHOME="$BATS_TEST_TMPDIR/g2" SIGNING_KEY="$sub" run "$REPO/scripts/ci/import-key.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"GPGKEY=$SUBKEY"* ]]
+    GNUPGHOME="$BATS_TEST_TMPDIR/g2" gpgconf --kill gpg-agent
+}
+
 @test "sign-repo refuses root, a missing key and an unbuilt repository" {
     stub_uid 0
     run "$REPO/scripts/sign-repo.sh" "$DIR" </dev/null

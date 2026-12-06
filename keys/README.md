@@ -27,3 +27,19 @@ the build: locally as the key's owner, and in CI on the runner, after
 `scripts/ci/import-key.sh`. The testing subkey expires a year after it was
 made: extend it with `gpg --quick-set-expire`, then export `keys/blinux.asc`
 again.
+
+Which key signs:
+
+- `sign-repo.sh` signs with exactly the key whose fingerprint is in `GPGKEY`
+  (it passes `GPGKEY!` to gpg). Given the primary key's fingerprint without the
+  `!`, gpg picks the newest signing subkey instead, which is the testing one.
+- Releases (`release` environment) sign with the primary key, which expires
+  after three years. `import-key.sh` picks it because its secret is there.
+- `[blinux-testing]` (`testing` environment) signs with the testing subkey.
+  That secret holds only the subkey, so `import-key.sh` picks the subkey.
+- Locally, either works, since the repository is only for your own tests. The
+  runbook uses the primary: `GPGKEY=$(cut -d: -f1 keys/blinux-trusted)`.
+
+pacman rejects signatures made by an expired key or subkey, so extend a key
+before it expires, not after. `sign-repo.sh` warns when its key has under 30
+days left.
