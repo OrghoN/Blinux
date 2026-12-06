@@ -114,10 +114,15 @@ def test_first_boot(installed):
         time.sleep(10)
         assert audio.analyse(audio.tail(vm.wav, before, vm.wav + ".tty3.wav")).voiced_seconds > 0.5, \
             "espeakup is silent on tty3"
-        vm.send_keys("ctrl", "alt", "f1")
+        # Back to the desktop's own VT. GDM puts sessions on tty2: Ctrl+Alt+F1
+        # is a new login screen, which sends the desktop, and its PulseAudio,
+        # to the background, so spd-say -w waited forever (docs/hardware-iso-failure.md).
+        vt = vm.sh(f"loginctl show-session {session} -p VTNr --value")
+        vm.send_keys("ctrl", "alt", f"f{vt}")
         time.sleep(10)
+        assert vm.sh("cat /sys/class/tty/tty0/active") == f"tty{vt}"
         before = audio.duration(vm.wav)
-        vm.sh("spd-say -w 'Back on the desktop'", timeout=60)
+        vm.sh("timeout 30 spd-say -w 'Back on the desktop'", timeout=60, check=False)
         assert audio.analyse(audio.tail(vm.wav, before, vm.wav + ".back.wav")).voiced_seconds > 0.5, \
             "speech-dispatcher went silent after the TTY switch"
         # Nobody logged in: log out of the desktop, then a console must still speak.
