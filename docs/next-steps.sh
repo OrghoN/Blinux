@@ -10,7 +10,7 @@ exit 0
 # ---- Once in every new terminal
 source scripts/logged.sh
 
-# ---- 1. Rebuild the packages, sign them (asks for your key's passphrase), test them
+# ---- 1. Rebuild, sign with the main key (asks for its passphrase; re-signs all 19), test them
 logged 01-repo.log sudo scripts/build-repo.sh
 sudo chown -R "$USER" repo/x86_64
 export GPG_TTY=$(tty)
@@ -83,4 +83,7 @@ gh release edit v0.1.0 --draft=false
 # ---- Later, before 2027-12-05: extend the testing subkey, then commit and push keys/blinux.asc
 FPR=$(cut -d: -f1 keys/blinux-trusted)
 gpg --quick-set-expire "$FPR" 1y 451C3EB48C2E8B77AE7AB34F290F3AA0314CB3F0
+gpg --armor --export "$FPR" > keys/blinux.asc
+# ---- Later, before 2029-12-04: extend the main key the same way (no subkey fingerprint), then export and push
+gpg --quick-set-expire "$FPR" 3y
 gpg --armor --export "$FPR" > keys/blinux.asc

@@ -2,9 +2,11 @@
 
 A runbook: do the steps in order, top to bottom. Each one says what to run, how to tell it worked, and what to do if it didn't. The same commands, without the explanations, are in [next-steps.sh](next-steps.sh), to copy one line at a time. Don't run that file as a whole.
 
-Updated 2026-12-05, evening. Your last run stopped at the ISO build for the hardware test. Why, and six more problems found in the same logs, is in [hardware-iso-failure.md](hardware-iso-failure.md). What I changed is in [hardware-iso-fixes-log.md](hardware-iso-fixes-log.md). All of it is pushed. Your key and GitHub setup were right.
+Updated 2026-12-05, late evening. Your last run stopped in step 1, at `make packages-tests`, with `key "451C…" is unknown`. The build and the signing had worked. Why it failed, and what else the same cause had broken or would have, is in [keyring-failure.md](keyring-failure.md). What I changed is in [keyring-fixes-log.md](keyring-fixes-log.md). All of it is pushed.
 
-The steps are renumbered from 1. Your old logs are in `logs/2026-12-05/`, so the new ones don't overwrite them.
+What's different for you: step 1's commands are the same, but run all of them again, rebuild included. The signing step now signs with your main key, not the testing subkey, so it re-signs every package. What each step should print has changed: read its **Pass if** again.
+
+Your logs from that run are in `logs/2026-12-05-keyring/`, and the earlier ones in `logs/2026-12-05/`, so the new ones don't overwrite them.
 
 ## Before you start
 
@@ -18,7 +20,7 @@ source scripts/logged.sh
 
 `logged NAME command` runs the command as usual and also saves everything it prints, errors included, to `logs/NAME`. The log's first line has the time and the commit. Its last line is `# exit status: N`, where 0 means success. No last line means the command was interrupted. Rerunning a step overwrites its log.
 
-**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards; don't reuse those numbers.
+**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `69-` so far; don't reuse those numbers.
 
 **One step at a time.** Wait for each step to end, with its `# exit status:` line, before starting the next, even when the next one looks unrelated. Last time, step 7's QEMU run started while step 5's was still going, and they spoiled each other's results. The QEMU tests now refuse a second run, but the rule holds for everything.
 
@@ -33,7 +35,9 @@ source scripts/logged.sh
 Tick these off as you go.
 
 - [x] Done: CI, fast checks, the signing key, GitHub's environments and secrets, `SigLevel = Required` (your run, and [what was checked](hardware-iso-failure.md#the-signing-key))
-- [ ] 1. Rebuild the packages, sign them, and test them
+- [x] Done: CI green again after the fixes (`ci` and `testing-repo` on `7c996bf`)
+- [x] Done: step 1's build and signing, the first time (they worked; the tests didn't, see [keyring-failure.md](keyring-failure.md))
+- [ ] 1. Rebuild the packages, sign them with the main key, and test them
 - [ ] 2. Build the ISO
 - [ ] 3. QEMU tests, on the new ISO
 - [ ] 4. Real hardware
@@ -44,11 +48,13 @@ Tick these off as you go.
 
 ---
 
-## 1. Rebuild the packages, sign them, and test them
+## 1. Rebuild the packages, sign them with the main key, and test them
 
-**Goal:** build the new `blinux-keyring`, `blinux-tools` and `blinux-base`, sign the whole local repository with your key, and check it resolves.
+**Goal:** rebuild what changed, sign the whole local repository with your main key, `C5B7…`, and check that it resolves, installs, and that pacman accepts its signatures.
 
-It needs your sudo password for the build, and your key's passphrase for the signing. The AUR packages are already built and get skipped, so this takes a few minutes.
+This time it also tests three of the fixes: the rebuild runs against a signed repository, which used to fail the way CI did; the signing must use the main key; and the package tests now check every signature against the Blinux key.
+
+It needs your sudo password for the build and the tests, and your key's passphrase for the signing. Almost everything is already built and gets skipped, so the build takes a few minutes. The smoke tests take longer: each one installs a small Arch system.
 
 ```sh
 logged 01-repo.log sudo scripts/build-repo.sh
@@ -63,14 +69,20 @@ The `chown` gives the repository back to you, since the build wrote it as root a
 
 **Pass if:**
 
-- `01-repo.log` shows `Building blinux-keyring`, `Building blinux-tools` and `Building blinux-meta`, and ends with `Repository ready` and `# exit status: 0`. There's no `Skipping blinux-keyring` any more.
-- `01-sign.log` shows `Packages: signed N, kept 0 already signed`, then `Signed .../repo/x86_64 with C5B752656457DCABB5645E14FF32AE999CDAA004`, then `# exit status: 0`. It checks every signature before saying that.
-- `01-repo-files.log` lists `blinux-keyring-...pkg.tar.zst`, a `.sig` next to every package, and `blinux.db.sig`. `blinux-base` has `-3-` before `-any`.
-- `01-packages-tests.log` shows `resolution matrix: 48/48 combinations resolve`, then `ok:` for each smoke test and `smoke tests passed`.
+- `01-repo.log` shows `Building blinux-keyring` (it gets a new version, because `keys/README.md` changed; its contents are the same), says `is up to date` for the others, and ends with `Repository ready` and `# exit status: 0`. There's no `key ... is unknown`. The `libfakeroot internal error: payload not recognized!` lines are harmless.
+- `01-sign.log` shows `Packages: signed 19, kept 0 already signed`, then `Signed .../repo/x86_64 with C5B752656457DCABB5645E14FF32AE999CDAA004`, then `# exit status: 0`. All 19 are signed again because the old signatures were by the testing subkey. The script now checks every signature was made by exactly that key before it says so.
+- `01-repo-files.log` lists a `.sig` next to every package, and `blinux.db.sig`. There is one `blinux-keyring` package, the new one.
+- `01-packages-tests.log` shows `resolution matrix: 48/48 combinations resolve`, then `ok:` for each smoke test and `smoke tests passed`, then `# exit status: 0`.
 
-**If `01-sign.log` says** `isn't writable`, run the `chown` line again. If it says `no secret key`, run `gpg --list-secret-keys` and tell Claude what it shows.
+**If `01-sign.log` says:**
 
-**Each time you rebuild the packages later,** run the `chown` and sign lines again. Only new packages get signed.
+- `isn't writable`: run the `chown` line again.
+- `no secret key`, or `without its secret part`: run `gpg --list-secret-keys --with-subkey-fingerprints` and tell Claude what it shows.
+- `warning: ... expires on`: the key has under 30 days left. See [the last section](#later-extend-the-keys-before-they-expire).
+
+**If `01-packages-tests.log` says** `key ... is unknown` or `invalid or corrupted database (PGP signature)`: something in the repository is signed by a key that `keys/blinux.asc` doesn't hold, or a signature doesn't match its file. Tell Claude to read the log.
+
+**Each time you rebuild the packages later,** run the `chown` and sign lines again. Packages already signed by the main key are kept; the rest, and the databases, get signed.
 
 ---
 
@@ -91,7 +103,9 @@ logged 02-iso-size.log ls -l --block-size=M out/
 - `02-iso.log` shows `Offline cache:` with a size, then `Running mkarchiso`, and near its end `Built .../out/blinux-....iso (N MiB)`, then `# exit status: 0`.
 - `02-iso-size.log` lists the new ISO, dated today, with `sha256sums` and `b2sums`.
 
-**If the download fails:** the build now tries the offline cache download three times. `Downloading failed (try 1 of 3)` means a mirror dropped out and it's trying again; that's fine if it then goes on. If all three fail, it says `failed 3 times`. That's the network, as last time: wait a while and run `make iso` again. For anything else, the cause is just above the end of `02-iso.log`. Tell Claude to read it.
+The ISO build doesn't check the local repository's signatures (step 1's tests did), so `key ... is unknown` shouldn't appear here any more.
+
+**If the download fails:** the build tries the offline cache download three times. `Downloading failed (try 1 of 3)` means a mirror dropped out and it's trying again; that's fine if it then goes on. If all three fail, it says `failed 3 times`. That's the network, as last time: wait a while and run `make iso` again. For anything else, the cause is just above the end of `02-iso.log`. Tell Claude to read it.
 
 ---
 
@@ -122,7 +136,7 @@ logged 03-artifacts.log ls -lR tests/integration/artifacts/
 **What a failure means:**
 
 - `test_default_boot_speaks`: the live medium was silent, or the speech-to-text didn't hear `install`, `welcome` or `linux`. `tests/integration/artifacts/live-default-uefi.txt` holds what it heard.
-- `test_first_boot[CASE]` with `ERROR at setup`: the install failed. The error shows the installer's output and the last 60 lines of its log. `CASE-install-serial.log` holds the whole install session. A key or signature error here (`unknown trust`, `invalid or corrupted package (PGP signature)`, `signature ... is unknown trust`) is about signing: did step 1's signing pass?
+- `test_first_boot[CASE]` with `ERROR at setup`: the install failed. The error shows the installer's output and the last 60 lines of its log. `CASE-install-serial.log` holds the whole install session. A key or signature error here (`unknown trust`, `invalid or corrupted package (PGP signature)`, `signature ... is unknown trust`) is about signing: did step 1's signing pass? The packages on the ISO itself aren't checked one by one; those the install fetches from `[blinux]` afterwards, for drivers and stacks, are.
 - `test_first_boot[CASE]` with `FAILED`: the install finished, but the installed system failed a check. Its serial log is `CASE-boot-serial.log`, and the recording `CASE-boot.wav`.
 - `another QEMU test run is using tests/integration/artifacts`: a test run is still going. Let it finish.
 
@@ -253,7 +267,7 @@ AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY 
 
 **Goal:** from now on, nothing merges into `main` unless CI passes.
 
-**Only do this** once CI's `packages`, `iso` and `integration-smoke` jobs have each passed at least once. Check in a fresh `gh run list`. A required check that can't pass blocks every merge, yours included. After this, change `main` through pull requests.
+**Only do this** once CI's `packages`, `iso` and `integration-smoke` jobs have each passed at least once. They all passed on `7c996bf` (run 47613755485, see [keyring-fixes-log.md](keyring-fixes-log.md#ci-after-the-push)), but check a fresh `gh run list` in case a later push broke something. A required check that can't pass blocks every merge, yours included. After this, change `main` through pull requests.
 
 ```sh
 REPO=OrghoN/Blinux
@@ -285,7 +299,7 @@ logged 08-releases.log gh release list
 - `08-release-run.log` ends with `# exit status: 0`.
 - `08-releases.log` shows `v0.1.0` as a draft, and `repo` as a pre-release.
 
-Then download the ISO from the link in the draft release's notes, verify it as the notes say, and work through [the release checklist](../tests/manual/release-checklist.md) with the screen off. Only when every item passes, publish:
+Then download the ISO from the link in the draft release's notes, and verify it as the notes say. `gpg --verify` should say `using EDDSA key C5B752656457DCABB5645E14FF32AE999CDAA004`, the main key. If it names `451C…`, the testing subkey, don't publish: tell Claude. Then work through [the release checklist](../tests/manual/release-checklist.md) with the screen off. Only when every item passes, publish:
 
 ```sh
 gh release edit v0.1.0 --draft=false
@@ -299,9 +313,14 @@ That makes the release public. It's the last step. Machines from step 4 can then
 
 If `OrghoN/.dotfiles` gets an executable `blinux-bootstrap` script at its top level, `blinux-dotfiles` runs it during install, instead of its own linking. Nothing changes in this repository.
 
-## Later: the testing subkey expires on 2027-12-05
+## Later: extend the keys before they expire
 
-Before then, extend it, export the public key again, and push. CI then builds a new `blinux-keyring`.
+pacman rejects signatures by an expired key, so extend each key before its date, not after. `sign-repo.sh` warns when its key has under 30 days left.
+
+- The testing subkey, `451C…`, signs `[blinux-testing]` and expires on **2027-12-05**.
+- The main key, `C5B7…`, signs releases and expires on **2029-12-04**. Extend it the same way, with `gpg --quick-set-expire "$FPR" 3y`, without the subkey's fingerprint.
+
+For the subkey: extend it, export the public key again, and push. CI then builds a new `blinux-keyring`.
 
 ```sh
 FPR=$(cut -d: -f1 keys/blinux-trusted)
