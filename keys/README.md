@@ -21,3 +21,9 @@ Then add the secrets to the GitHub repository:
   and `BLINUX_TESTING_GPG_PASSPHRASE`
 
 `release.yml` refuses to run until `keys/blinux.asc` exists.
+
+Packages are signed after they're built, by `scripts/sign-repo.sh`, never inside
+the build: locally as the key's owner, and in CI on the runner, after
+`scripts/ci/import-key.sh`. The testing subkey expires a year after it was
+made: extend it with `gpg --quick-set-expire`, then export `keys/blinux.asc`
+again.

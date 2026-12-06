@@ -106,7 +106,7 @@ I checked both fixes on the installed `all-stacks` disk: no wizard, and the harn
 
 ## 11. Hosting the ISO
 
-You chose Cloudflare R2 for the ISO, with the checksums and signatures on the GitHub release. `release.yml` now uploads the signed ISO with the new `scripts/publish-iso.sh` (5 unit tests), checks that the public copy is the right size, and keeps the two newest releases in the bucket, inside R2's free 10 GB. The draft release links to the ISO and carries `sha256sums`, `b2sums`, the two signatures and the checklist. The 2 GiB size check is now a 4.5 GiB one, and the README explains downloading and verifying. Setting up the bucket and credentials is [step 10](next-steps.md#10-set-up-iso-hosting-on-cloudflare-r2).
+You chose Cloudflare R2 for the ISO, with the checksums and signatures on the GitHub release. `release.yml` now uploads the signed ISO with the new `scripts/publish-iso.sh` (5 unit tests), checks that the public copy is the right size, and keeps the two newest releases in the bucket, inside R2's free 10 GB. The draft release links to the ISO and carries `sha256sums`, `b2sums`, the two signatures and the checklist. The 2 GiB size check is now a 4.5 GiB one, and the README explains downloading and verifying. Setting up the bucket and credentials is [step 6](next-steps.md#6-set-up-iso-hosting-on-cloudflare-r2).
 
 ## 12. Console speech with nobody logged in
 
@@ -161,4 +161,4 @@ The first `nvidia-cuda` run (`logs/44-overlay-localrepo-stacks.log`) downloaded 
 | Lint, unit tests, harness self-tests | Pass | `logs/46-lint.log`, `logs/36-unit*.log`, `logs/45-harness.log` (23 tests) |
 | CI at `99822df` | All passed | — |
 
-All of these ran against your 2026-12-04 ISO with `BLINUX_TEST_OVERLAY=1`, and `all-stacks` and `nvidia-cuda` with `BLINUX_TEST_REPO=repo/x86_64` too. So every install case has now passed once. [Step 5](next-steps.md#5-qemu-tests-on-the-new-iso) runs them all again on a rebuilt ISO, without it.
+All of these ran against your 2026-12-04 ISO with `BLINUX_TEST_OVERLAY=1`, and `all-stacks` and `nvidia-cuda` with `BLINUX_TEST_REPO=repo/x86_64` too. So every install case has now passed once. [Step 3](next-steps.md#3-qemu-tests-on-the-new-iso) runs them all again on a rebuilt ISO, without it.

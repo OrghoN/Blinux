@@ -1,6 +1,6 @@
 # State of the repository
 
-As of 2026-12-05, after the QEMU tests were run and fixed, described in [vm-tests-log.md](vm-tests-log.md). What to do next is in [next-steps.md](next-steps.md).
+As of 2026-12-05, evening: after your run of the signing steps, and the fixes for what stopped the hardware-test ISO ([diagnosis](hardware-iso-failure.md), [fixes](hardware-iso-fixes-log.md)). Before that, the QEMU tests were run and fixed, described in [vm-tests-log.md](vm-tests-log.md). What to do next is in [next-steps.md](next-steps.md).
 
 ## In one paragraph
 
@@ -21,24 +21,24 @@ Every package builds and passes its smoke test, and the ISO builds, locally and 
 | Package build (`scripts/build-repo.sh`) | Works | Your `03-repo.log` at `01b1305`, and CI. Not rebuilt since: `repo/x86_64` holds `blinux-tools` 0.1.0.13, without this round's fixes. |
 | Package resolution matrix | Passes, 48 of 48, now checking conflicts too | `logs/20-resolve-matrix.log`. With the old package order it fails all 48 (`logs/20-resolve-matrix-old-order.log`). |
 | Smoke tests (`tests/packages/smoke.sh`) | Pass, 5 of 5 | Your `03-packages-tests.log` at `01b1305`, and CI. |
-| ISO (`make iso`) | Builds: 3588 MiB | Your `04-iso.log` at `01b1305`, and CI. **Your ISO has the old installer:** step 4 rebuilds it. |
+| ISO (`make iso`) | Builds: 3586 MiB | Your `04-iso.log` at `223aca9`, and CI. The rebuild after `deae647` stopped on mirror errors; the download is now retried. **Your ISO predates `SigLevel = Required` and `blinux-keyring`:** step 2 rebuilds it. |
 | Installer (`blinux-install`) | **Installs**, online and offline, UEFI and BIOS, encrypted, with all stacks, and with NVIDIA + CUDA | The QEMU runs below, with the installer from this checkout copied into the live system. |
 | QEMU tests, live and install (`make test-iso`) | **Pass** | `logs/34-overlay-all-offline-cases.log` (`minimal`, `encrypted`, `bios`, `console-speech` and `offline`, on UEFI and BIOS: 30 passed), and `logs/50-overlay-localrepo-stacks.log` (`all-stacks` and `nvidia-cuda`, from your local repository: 2 passed). |
 | Accessibility tests (`make test-a11y`) | **Pass**, 4 of 4 | `logs/41-overlay-a11y.log`. |
-| Console speech | Works on a TTY logged in or not, and on the desktop afterwards, in QEMU | A copy of the `console-speech` install, in every state ([log](vm-tests-log.md#12-console-speech-with-nobody-logged-in)). The `console-speech` case itself now checks after a logout too, and hasn't run with it yet. |
-| Real hardware, DECtalk for AsTeR | Not started | Steps 8 and 9. |
-| Signing key, signed repository | Not started | Step 6. Until then `blinux-keyring` isn't built, `testing-repo` fails, and the `[blinux]` cases need `BLINUX_TEST_REPO`. |
-| Release | Not started | Step 12. The ISO is hosted on Cloudflare R2 (step 10 sets it up); `scripts/publish-iso.sh` has 5 unit tests, but no real upload has run yet. |
+| Console speech | Works on a TTY logged in or not, and on the desktop afterwards, in QEMU | A copy of the `console-speech` install, in every state ([log](vm-tests-log.md#12-console-speech-with-nobody-logged-in)), and the `console-speech` case itself, once its test went back to the right VT (`logs/62-test-console-speech.log`, [why](hardware-iso-failure.md#4-console-speech-the-test-went-back-to-the-wrong-vt)). |
+| Real hardware, DECtalk for AsTeR | Not started | Steps 4 and 5. |
+| Signing key, signed repository | Key made and published; installed systems require signatures and get `blinux-keyring` | `keys/blinux.asc`, `deae647`, `1b18b30`. `scripts/sign-repo.sh` signs, locally (step 1) and in CI. The `[blinux]` QEMU cases need `BLINUX_TEST_REPO` until the first release creates the `repo` release. |
+| Release | Not started | Step 8. The ISO is hosted on Cloudflare R2 (step 6 sets it up); `scripts/publish-iso.sh` has 5 unit tests, but no real upload has run yet. |
 
 ## CI
 
 | Workflow | When | Last result | Expected next |
 | --- | --- | --- | --- |
 | `ci` | every push and pull request | `99822df`: **all passed**, `integration-smoke` included. | All pass |
-| `testing-repo` | push to `main` touching packages | Fails: `SIGNING_KEY is empty` | Keeps failing until step 6 |
-| `nightly` | 03:00 UTC | `5382a25`, before the chroot fix: failed with `Working directory ... already exists`. Its `report` job comments on issue #1 and fails on purpose. | The chroot error is fixed; the full rebuild and the ISO are new ground |
+| `testing-repo` | push to `main` touching packages or `keys/` | `2d90181`: **passed**, signed with the testing subkey, `repo-testing` published | Pass |
+| `nightly` | 03:00 UTC | 2026-12-05: got further than ever, then failed the `blinux-hep` smoke test on ROOT's exit status. Its `report` job comments on issue #1 and fails on purpose. | Fixed in `fd194c5`; the ISO and QEMU jobs after it are new ground |
 | `upstream` | Mondays | Passed | — |
-| `release` | a `v*` tag | Never run | Uploads the ISO to R2 once step 10 is done; stops above 4.5 GiB |
+| `release` | a `v*` tag | Never run | Uploads the ISO to R2 once step 6 is done; stops above 4.5 GiB |
 
 The four jobs that run `build-repo.sh` fetch the full git history (`fetch-depth: 0`), which the package versions need. A unit test checks this for every workflow job.
 
@@ -63,8 +63,8 @@ The four jobs that run `build-repo.sh` fetch the full git history (`fetch-depth:
 - **The `-git` AUR packages aren't really pinned.** `oh-my-zsh-git` and `zsh-theme-powerlevel10k-git` build whatever their upstream branch holds, and are rebuilt on every run, because the pinned PKGBUILD names an older version than the one built. It costs about a minute. Fixing it means pinning their upstream commit too.
 - **The harness on QEMU 11.** QEMU 11.1 leaves the sizes in its WAV recordings at 0. The harness now ignores them. If a later QEMU changes the format further, `make test-harness` won't notice, but the first audio test will.
 - **The host's pacman cache** still holds the old `blinux-tools-0.1.0-1` and `blinux-config-0.1.0-1`. Nothing will ask for those names again, so they're harmless; `sudo paccache -r` clears old versions.
-- **`BLINUX_TEST_OVERLAY` and `BLINUX_TEST_REPO`** are test-only settings. The first copies this checkout's installer into the live system before installing, so installer changes can be tested on an existing ISO; the installed system still gets the `blinux-tools` from the ISO. The second serves a local repository as `[blinux]`. Neither is a substitute for testing the rebuilt ISO against the published repository: steps 5 and 7.
-- **The GNOME overview opens at login.** That's GNOME's default with no apps open. The accessibility test presses Escape first. For a blind user it means the first key typed after login goes to the overview's search, which Orca reads; probably fine, but worth listening to in step 8.
+- **`BLINUX_TEST_OVERLAY` and `BLINUX_TEST_REPO`** are test-only settings. The first copies this checkout's installer into the live system before installing, so installer changes can be tested on an existing ISO; the installed system still gets the `blinux-tools` from the ISO. The second serves a local repository as `[blinux]`. Neither is a substitute for testing the rebuilt ISO itself: step 3. The published `repo` only exists after the first release, so `BLINUX_TEST_REPO` stays needed until then.
+- **The GNOME overview opens at login.** That's GNOME's default with no apps open. The accessibility test presses Escape first. For a blind user it means the first key typed after login goes to the overview's search, which Orca reads; probably fine, but worth listening to in step 4.
 - **The live ISO has no Broadcom `wl` driver,** like the stock Arch ISO. Broadcom cards that need it get no Wi-Fi on the live system. Use Ethernet, or the offline install, which needs no network.
 
 ## Decisions waiting on you
@@ -75,10 +75,10 @@ The ISO is 3588 MiB, over GitHub's 2 GiB limit for one release file, and about 1
 
 - **Cost:** none within R2's free tier, 10 GB of storage, and downloads are free. `scripts/publish-iso.sh` keeps the two newest releases, about 7 GiB, and `release.yml` stops above 4.5 GiB, where two no longer fit.
 - **Trust:** the signatures and checksums are on GitHub, so the ISO host can't change the ISO unnoticed.
-- **What's left:** creating the bucket, the token and the GitHub settings: [step 10](next-steps.md#10-set-up-iso-hosting-on-cloudflare-r2).
+- **What's left:** creating the bucket, the token and the GitHub settings: [step 6](next-steps.md#6-set-up-iso-hosting-on-cloudflare-r2).
 - **The alternatives** that were compared, SourceForge, Internet Archive, Backblaze B2 and others, are in [iso-hosting.md](iso-hosting.md).
 - **Limits:** older releases' ISOs are deleted from the bucket; their checksums stay on GitHub. The free `r2.dev` address is rate-limited; a custom domain on Cloudflare removes that, and only changes `R2_PUBLIC_URL`.
 
 ### Decided: console speech with nobody logged in
 
-You asked for console speech with nobody logged in, and it's done: `blinux-espeakup-router.service` moves espeakup between the PulseAudio of the session in front and the sound card itself ([how](build-plan.md#5-audio-and-speech), [tests](vm-tests-log.md#12-console-speech-with-nobody-logged-in)). What's left is to listen to it on real hardware, in step 8, especially on a machine whose first sound card is HDMI.
+You asked for console speech with nobody logged in, and it's done: `blinux-espeakup-router.service` moves espeakup between the PulseAudio of the session in front and the sound card itself ([how](build-plan.md#5-audio-and-speech), [tests](vm-tests-log.md#12-console-speech-with-nobody-logged-in)). What's left is to listen to it on real hardware, in step 4, especially on a machine whose first sound card is HDMI.

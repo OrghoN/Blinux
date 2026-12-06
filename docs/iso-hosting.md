@@ -2,7 +2,7 @@
 
 Written 2026-12-05. The ISO is 3588 MiB, mostly the offline package cache that lets a blind user install with no network. GitHub Releases takes at most 2 GiB per file. This compares where else it could go, free options first.
 
-**Decided:** you chose **Cloudflare R2 for the ISO, with the checksums and signatures on the GitHub release**. It's set up in `scripts/publish-iso.sh` and `release.yml`, and [step 10](next-steps.md#10-set-up-iso-hosting-on-cloudflare-r2) creates the bucket. The comparison below is kept for reference, including the SourceForge option it recommended before you chose; switching later would change only `publish-iso.sh` and the upload step in `release.yml`.
+**Decided:** you chose **Cloudflare R2 for the ISO, with the checksums and signatures on the GitHub release**. It's set up in `scripts/publish-iso.sh` and `release.yml`, and [step 6](next-steps.md#6-set-up-iso-hosting-on-cloudflare-r2) creates the bucket. The comparison below is kept for reference, including the SourceForge option it recommended before you chose; switching later would change only `publish-iso.sh` and the upload step in `release.yml`.
 
 Free tiers change. The limits below are what each service published as of my training data, not checked today: confirm them on the service's pricing page before you set one up.
 

@@ -53,7 +53,7 @@ make repo
 make iso
 ```
 
-`make repo` runs `scripts/build-repo.sh`, which builds every Blinux package in a clean chroot and writes them to `repo/x86_64`. `make iso` runs `scripts/build-iso.sh`, which writes the ISO and its checksums to `out/`.
+`make repo` runs `scripts/build-repo.sh`, which builds every Blinux package in a clean chroot and writes them to `repo/x86_64`. It doesn't sign them: `scripts/sign-repo.sh` does, as the key's owner, with `GPGKEY` set to the key's fingerprint. Installed systems only accept signed `[blinux]` packages. `make iso` runs `scripts/build-iso.sh`, which writes the ISO and its checksums to `out/`.
 
 ## Downloading a release
 
