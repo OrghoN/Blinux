@@ -11,7 +11,9 @@ on:
       - 'packages/**'
       - 'tools/**'
       - 'config/**'
+      - 'keys/**'
       - 'scripts/build-repo.sh'
+      - 'scripts/sign-repo.sh'
   workflow_dispatch:
 
 permissions:

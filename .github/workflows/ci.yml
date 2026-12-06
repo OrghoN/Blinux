@@ -63,6 +63,7 @@ jobs:
               - 'packages/**'
               - 'tools/**'
               - 'config/**'
+              - 'keys/**'
               - 'scripts/build-repo.sh'
             iso:
               - 'profile/**'
