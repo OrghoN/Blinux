@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -66,8 +67,19 @@ def iso(request) -> str:
 
 @pytest.fixture(scope="session")
 def artifacts() -> str:
+    """The artifacts folder, held for the whole run. Two runs at once share
+    its VM files and disks, and each spoils the other's results: refuse the
+    second (docs/hardware-iso-failure.md)."""
     os.makedirs(ARTIFACTS, exist_ok=True)
-    return ARTIFACTS
+    lock = open(os.path.join(ARTIFACTS, ".lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        pytest.exit("another QEMU test run is using tests/integration/artifacts: "
+                    "wait for it to finish, then run this again", returncode=3)
+    yield ARTIFACTS
+    lock.close()
 
 
 @pytest.fixture(scope="session")
@@ -87,8 +99,9 @@ def load_case(name: str) -> dict:
 
 @pytest.fixture(scope="session")
 def dotfiles_server(tmp_path_factory):
-    """Serve tests/fixtures/dotfiles as a git repo at http://10.0.2.2:8000/dotfiles.git
-    (10.0.2.2 is the host as seen from QEMU's user-mode network)."""
+    """Serve tests/fixtures/dotfiles as a git repo at http://10.0.2.2:PORT/dotfiles.git
+    (10.0.2.2 is the host as seen from QEMU's user-mode network). The port is
+    any free one: a fixed 8000 clashed with a second test run."""
     root = tmp_path_factory.mktemp("git-http")
     src = root / "src"
     shutil.copytree(os.path.join(REPO, "tests", "fixtures", "dotfiles"), src)
@@ -100,8 +113,8 @@ def dotfiles_server(tmp_path_factory):
     subprocess.run(["git", "clone", "-q", "--bare", str(src), str(bare)], check=True)
     subprocess.run(["git", "-C", str(bare), "update-server-info"], check=True)
     handler = partial(SimpleHTTPRequestHandler, directory=str(root))
-    server = ThreadingHTTPServer(("0.0.0.0", 8000), handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield "http://10.0.2.2:8000/dotfiles.git"
+    yield f"http://10.0.2.2:{server.server_address[1]}/dotfiles.git"
     server.shutdown()
