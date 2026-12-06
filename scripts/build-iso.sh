@@ -62,7 +62,14 @@ log "Preparing profile in $PROFILE"
 rm -rf "$PROFILE"
 mkdir -p "$PROFILE"
 cp -a "$ROOT/profile/." "$PROFILE/"
-printf '\n[blinux]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$REPO_DIR" >>"$PROFILE/pacman.conf"
+# SigLevel = Never: mkarchiso and the offline download check signatures with
+# the host's keyring, which doesn't know the Blinux key, so a signed
+# repository stopped the build (docs/keyring-failure.md). It also keeps .sig
+# files out of the offline cache: the live system's keyring doesn't have the
+# Blinux key either, and the installer trusts that cache as part of the ISO,
+# which has checksums and a signature of its own. tests/packages checks the
+# repository's signatures.
+printf '\n[blinux]\nSigLevel = Never\nServer = file://%s\n' "$REPO_DIR" >>"$PROFILE/pacman.conf"
 
 read_list() {
     # Print package names from a list file, skipping comments and blank lines.

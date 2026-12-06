@@ -146,14 +146,18 @@ ensure_chroot() {
     # bind-mounts every file:// server of the chroot's pacman.conf at the same
     # path. It is added only after mkarchroot, so that an empty or missing
     # repository can't break pacstrap, and rewritten on every run, in case
-    # REPO_DIR has changed.
+    # REPO_DIR has changed. SigLevel = Never: once the repository is signed
+    # (a later run, or CI seeding from a release), the chroot's keyring
+    # doesn't know the Blinux key, and pacman -Sy stopped at the database
+    # signature (docs/keyring-failure.md). These are the packages this script
+    # built, or fetched from Blinux's own release; the tests check signatures.
     local conf="$root/etc/pacman.conf"
     awk -v sect="[$REPO_NAME]" '
         $0 == sect { skip = 1; next }
         /^\[/ { skip = 0 }
         !skip
     ' "$conf" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$conf.new" # and trailing blank lines
-    printf '\n[%s]\nSigLevel = Optional TrustAll\nServer = file://%s\n' \
+    printf '\n[%s]\nSigLevel = Never\nServer = file://%s\n' \
         "$REPO_NAME" "$REPO_DIR" >>"$conf.new"
     mv "$conf.new" "$conf"
     sync_chroot_repo
@@ -328,8 +332,15 @@ add_to_repo() {
         [[ -f "$f" ]] || die "expected package not built: $f"
         cp -f "$f" "$REPO_DIR/"
         pkgs+=("$REPO_DIR/$(basename "$f")")
+        # A rebuild with the same file name (--force) leaves the old
+        # signature, which no longer matches.
+        rm -f "$REPO_DIR/$(basename "$f").sig"
     done <<<"$list"
     repo-add -q -R "$REPO_DIR/$REPO_NAME.db.tar.zst" "${pkgs[@]}"
+    # repo-add rewrote the databases, so their signatures are stale: pacman
+    # would reject them as corrupted. scripts/sign-repo.sh signs them again;
+    # until then the repository is honestly unsigned.
+    rm -f "$REPO_DIR/$REPO_NAME".{db,files}{,.tar.zst}.sig
     sync_chroot_repo
 }
 

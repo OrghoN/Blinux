@@ -63,6 +63,14 @@ build_repo() {
     grep -A2 '^\[blinux\]' "$CHROOT/etc/pacman.conf" | grep -qx "Server = file://$REPO_DIR"
 }
 
+@test "the chroot doesn't check [blinux]'s signatures, which its keyring can't" {
+    # The chroot's keyring has Arch's keys only. A signed repository stopped
+    # pacman -Sy with 'key ... is unknown' (docs/keyring-failure.md).
+    build_repo
+    [ "$status" -eq 0 ]
+    grep -A2 '^\[blinux\]' "$CHROOT/etc/pacman.conf" | grep -qx "SigLevel = Never"
+}
+
 @test "[blinux] is in the chroot's pacman.conf once, and the file is stable over runs" {
     build_repo
     [ "$status" -eq 0 ]
@@ -200,6 +208,30 @@ build_tools() {
     grep -q "^makechrootpkg -c -U $BUILD_USER -r $BUILD_DIR/chroot" "$STUB_LOG"
     [ -f "$REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst" ]
     grep -q "^repo-add -q -R $REPO_DIR/blinux.db.tar.zst $REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst$" "$STUB_LOG"
+}
+
+@test "a build drops the signatures it makes stale, and keeps the others" {
+    # A signed repository (fetched from a release, or signed locally) with one
+    # package rebuilt: repo-add rewrites the databases, so their signatures
+    # and the rebuilt package's no longer match. pacman rejects a signature
+    # that doesn't match, so they go until sign-repo.sh signs again.
+    stub_build
+    mkdir -p "$REPO_DIR"
+    local f
+    for f in blinux.db.tar.zst blinux.files.tar.zst blinux-tools-0.1.0-1-any.pkg.tar.zst other-1-1-any.pkg.tar.zst; do
+        : >"$REPO_DIR/$f.sig"
+    done
+    ln -s blinux.db.tar.zst.sig "$REPO_DIR/blinux.db.sig"
+    ln -s blinux.files.tar.zst.sig "$REPO_DIR/blinux.files.sig"
+    MAKEPKG_LIST="$BUILD_DIR/pkgs/blinux-tools/blinux-tools-0.1.0-1-any.pkg.tar.zst" \
+        run "$REPO/scripts/build-repo.sh" --only blinux-tools --force
+    [ "$status" -eq 0 ]
+    [ -f "$REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst" ]
+    [ ! -e "$REPO_DIR/blinux-tools-0.1.0-1-any.pkg.tar.zst.sig" ]
+    for f in blinux.db blinux.files blinux.db.tar.zst blinux.files.tar.zst; do
+        [ ! -e "$REPO_DIR/$f.sig" ] && [ ! -L "$REPO_DIR/$f.sig" ]
+    done
+    [ -f "$REPO_DIR/other-1-1-any.pkg.tar.zst.sig" ]
 }
 
 # build-repo.sh in a tree of its own with one local package, fakepkg, whose
