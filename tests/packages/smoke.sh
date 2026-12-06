@@ -68,7 +68,9 @@ declare -A CHECK=(
         out="$(printf "\$x^2\$" | /opt/emacspeak/aster-math/lisp/lexer/lispify)" &&
         grep -q inline-math <<<"$out" &&
         emacs --batch -Q -L /opt/emacspeak/aster-math/ui --eval "(locate-library \"aster\")"'
-    ["blinux-hep"]='root -b -q -e "gROOT->GetVersion()" && python -c "import ROOT"'
+    # root -q -e exits with the expression's value (ROOT 6.42): a char* gives
+    # 255, so end on 0.
+    ["blinux-hep"]='root -b -q -e "gROOT->GetVersion(); 0" && python -c "import ROOT"'
     ["blinux-ml"]='python -c "import torch, sklearn, pandas; torch.zeros(1)"'
 )
 HEAVY=(blinux-hep blinux-ml)
