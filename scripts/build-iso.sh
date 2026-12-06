@@ -84,8 +84,16 @@ if ((OFFLINE)); then
         echo blinux-base
         read_list "$ROOT/packages/microcode.txt" "$ROOT/packages/drivers-open.txt"
     )
-    pacman -Syw --noconfirm --config "$PROFILE/pacman.conf" --dbpath "$dbpath" \
-        --cachedir "$offline" "${base_pkgs[@]}"
+    # Mirrors drop connections now and then, and pacman gives up on the
+    # whole download when one file fails on every mirror it tries
+    # (docs/hardware-iso-failure.md). Another try fetches only what's missing.
+    for attempt in 1 2 3; do
+        pacman -Syw --noconfirm --config "$PROFILE/pacman.conf" --dbpath "$dbpath" \
+            --cachedir "$offline" "${base_pkgs[@]}" && break
+        ((attempt < 3)) || die "downloading the offline cache failed 3 times: check the network and mirrors"
+        log "Downloading failed (try $attempt of 3); trying again in 30 seconds"
+        sleep 30
+    done
     repo-add -q "$offline/blinux-offline.db.tar.zst" "$offline"/*.pkg.tar.zst
     log "Offline cache: $(du -sh "$offline" | cut -f1)"
 fi

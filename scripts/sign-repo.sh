@@ -28,7 +28,7 @@ die() {
 log() { printf '==> %s\n' "$*"; }
 
 : "${GPGKEY:?set GPGKEY to the fingerprint of the key to sign with}"
-[[ $EUID -ne 0 ]] || die "run this as the key's owner, not as root"
+[[ "$(id -u)" -ne 0 ]] || die "run this as the key's owner, not as root"
 [[ -f "$dir/$REPO_NAME.db.tar.zst" ]] || die "no $REPO_NAME.db.tar.zst in $dir: build the repository first"
 [[ -w "$dir" ]] || die "$dir isn't writable by $USER: sudo chown -R \"$USER\" \"$dir\""
 gpg --list-secret-keys "$GPGKEY" >/dev/null 2>&1 || die "no secret key $GPGKEY in this keyring"
