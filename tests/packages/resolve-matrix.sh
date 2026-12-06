@@ -22,12 +22,14 @@ source "$ROOT_DIR/tools/lib/common.sh"
 source "$ROOT_DIR/tools/lib/drivers.sh"
 # shellcheck source=tools/lib/packages.sh
 source "$ROOT_DIR/tools/lib/packages.sh"
+# shellcheck source=tests/packages/keyring.sh
+source "$ROOT_DIR/tests/packages/keyring.sh"
 
 [[ $EUID -eq 0 ]] || die "needs root (pacman -Sy into a scratch database)"
 [[ -f "$REPO_DIR/blinux.db.tar.zst" ]] || die "no repo in $REPO_DIR: run scripts/build-repo.sh"
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap 'scratch_keyring_stop "$work/gnupg"; rm -rf "$work"' EXIT
 conf="$work/pacman.conf"
 # A config of its own, not a copy of the host's [options]: those can bring
 # along repositories (or Includes) and a DownloadUser that can't write into
@@ -35,6 +37,7 @@ conf="$work/pacman.conf"
 cat >"$conf" <<EOF
 [options]
 Architecture = auto
+GPGDir = $work/gnupg
 SigLevel = Required DatabaseOptional
 LocalFileSigLevel = Optional
 
@@ -44,12 +47,17 @@ Include = /etc/pacman.d/mirrorlist
 [extra]
 Include = /etc/pacman.d/mirrorlist
 
+# Optional: CI tests the packages before it signs them. Once they're signed,
+# every signature must verify against the Blinux key in keys/ (keyring.sh).
 [blinux]
-SigLevel = Optional TrustAll
+SigLevel = Optional
 Server = file://$REPO_DIR
 EOF
+scratch_keyring "$work/gnupg"
 mkdir -p "$work/db"
-pacman -Sy --config "$conf" --dbpath "$work/db" >/dev/null
+# --noconfirm: a signature by an unknown key must fail, not ask whether to
+# import it (with no terminal, the question waited forever).
+pacman -Sy --noconfirm --config "$conf" --dbpath "$work/db" >/dev/null </dev/null
 
 # conflicts FILE: print "a conflicts with b" for each conflict between the
 # packages named in FILE, one per line.

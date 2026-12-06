@@ -20,8 +20,11 @@ command -v pacstrap >/dev/null || {
     exit 1
 }
 
+# shellcheck source=tests/packages/keyring.sh
+source "$ROOT_DIR/tests/packages/keyring.sh"
+
 work="$(mktemp -d)"
-trap 'umount -R "$work"/root-* 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'umount -R "$work"/root-* 2>/dev/null || true; scratch_keyring_stop "$work/gnupg"; rm -rf "$work"' EXIT
 conf="$work/pacman.conf"
 # A config of its own, not a copy of the host's: CI's Arch container has
 # NoExtract = etc/pacman.conf (and man pages, docs and locales) in its
@@ -30,6 +33,7 @@ conf="$work/pacman.conf"
 cat >"$conf" <<EOF
 [options]
 Architecture = auto
+GPGDir = $work/gnupg
 SigLevel = Required DatabaseOptional
 LocalFileSigLevel = Optional
 
@@ -39,10 +43,13 @@ Include = /etc/pacman.d/mirrorlist
 [extra]
 Include = /etc/pacman.d/mirrorlist
 
+# Optional: CI tests the packages before it signs them. Once they're signed,
+# every signature must verify against the Blinux key in keys/ (keyring.sh).
 [blinux]
-SigLevel = Optional TrustAll
+SigLevel = Optional
 Server = file://$REPO_DIR
 EOF
+scratch_keyring "$work/gnupg"
 
 # Checks run inside the chroot, so nothing in them should expand here.
 # They run under pipefail, so never pipe a command into grep -q: grep exits at
