@@ -184,11 +184,31 @@ load helpers
     install_dry_run "$FIXTURES/install/offline.json"
     [ "$status" -eq 0 ]
     init="$(grep -n 'pacman-key --init' <<<"$output" | cut -d: -f1)"
-    populate="$(grep -n 'pacman-key --populate' <<<"$output" | cut -d: -f1)"
+    populate="$(grep -n 'pacman-key --populate$' <<<"$output" | cut -d: -f1)"
     pacstrap="$(grep -n 'pacstrap ' <<<"$output" | head -n 1 | cut -d: -f1)"
     [ -n "$init" ] && [ -n "$populate" ] && [ -n "$pacstrap" ]
     ((init < populate && populate < pacstrap))
     [[ "$output" != *"--gpgdir"* ]]
+}
+
+@test "the new system trusts the Blinux key before [blinux] is added" {
+    # [blinux] is SigLevel = Required: without the key, installing the
+    # drivers and stacks from it fails with "unknown trust".
+    local f
+    for f in offline.json minimal.json; do
+        install_dry_run "$FIXTURES/install/$f"
+        [ "$status" -eq 0 ]
+        pacstrap="$(grep -n 'pacstrap ' <<<"$output" | head -n 1 | cut -d: -f1)"
+        populate="$(grep -n 'arch-chroot /mnt pacman-key --populate blinux$' <<<"$output" | cut -d: -f1)"
+        added="$(grep -n 'blinux.conf' <<<"$output" | head -n 1 | cut -d: -f1)"
+        [ -n "$pacstrap" ] && [ -n "$populate" ] && [ -n "$added" ]
+        ((pacstrap < populate && populate < added))
+    done
+}
+
+@test "base packages include the keyring, and [blinux] requires signatures" {
+    grep -qx 'blinux-keyring *#.*' "$REPO/packages/base.txt"
+    grep -qx 'SigLevel = Required' "$REPO/tools/lib/install.sh"
 }
 
 @test "NVIDIA chosen with no network: the open drivers are set up and recorded" {

@@ -90,3 +90,4 @@ jq
 # --- Blinux
 blinux-tools
 blinux-config
+blinux-keyring          # the [blinux] signing key: installed systems require signed packages

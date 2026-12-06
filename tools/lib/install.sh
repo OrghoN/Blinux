@@ -201,6 +201,11 @@ install_base() {
         say "Downloading packages from the network."
         quiet pacstrap -K "$MNT" "${pkgs[@]}"
     fi
+    # [blinux] requires signatures, so the new system must trust the Blinux
+    # key before it installs anything more from there (drivers, stacks).
+    # blinux-base brings blinux-keyring, whose own scriptlet does this too,
+    # but only if pacman happened to be installed before it.
+    in_target pacman-key --populate blinux
     # The installed system gets the normal Arch repos plus [blinux].
     write_file /etc/pacman.d/blinux.conf <<EOF
 # The Blinux package repository (installed by blinux-install).

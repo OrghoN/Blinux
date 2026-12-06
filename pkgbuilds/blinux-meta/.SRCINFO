@@ -1,6 +1,6 @@
 pkgbase = blinux-meta
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 3
 	url = https://github.com/OrghoN/Blinux
 	arch = any
 	license = GPL-3.0-or-later
@@ -14,6 +14,7 @@ pkgname = blinux-base
 	depends = base
 	depends = base-devel
 	depends = blinux-config
+	depends = blinux-keyring
 	depends = blinux-tools
 	depends = bluez
 	depends = bluez-utils
