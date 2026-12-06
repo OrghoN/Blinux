@@ -36,17 +36,22 @@ jobs:
         run: |
           test -f keys/blinux.asc || { echo "keys/blinux.asc is missing: see keys/README.md"; exit 1; }
       - run: scripts/ci/free-disk.sh
+      - name: Start from the current stable [blinux]
+        run: scripts/repo-release.sh fetch repo
+      - name: Build
+        run: scripts/ci/arch-run.sh "devtools" scripts/build-repo.sh --force
+      - name: Resolution matrix and smoke tests
+        run: scripts/ci/arch-run.sh "devtools arch-install-scripts" env SMOKE_HEAVY=1 make --no-print-directory packages-tests
       - name: Import the release signing key
         env:
           SIGNING_KEY: ${{ secrets.BLINUX_GPG_KEY }}
           SIGNING_PASSPHRASE: ${{ secrets.BLINUX_GPG_PASSPHRASE }}
         run: scripts/ci/import-key.sh
-      - name: Start from the current stable [blinux]
-        run: scripts/repo-release.sh fetch repo
-      - name: Build and sign
-        run: scripts/ci/arch-run.sh "devtools" scripts/build-repo.sh --force
-      - name: Resolution matrix and smoke tests
-        run: scripts/ci/arch-run.sh "devtools arch-install-scripts" env SMOKE_HEAVY=1 make --no-print-directory packages-tests
+      # On the runner, not in the build container: see scripts/sign-repo.sh.
+      - name: Sign the packages and the databases
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" repo
+          scripts/sign-repo.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-repo

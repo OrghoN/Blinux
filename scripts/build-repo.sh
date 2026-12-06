@@ -9,6 +9,10 @@
 # Usage:
 #   sudo scripts/build-repo.sh [--mode chroot|nodeps] [--only PKG...] [--force]
 #
+# It doesn't sign anything: scripts/sign-repo.sh does that afterwards, as the
+# key's owner. Root's gpg would need the key, and the build user checks source
+# signatures with its own keyring, which must not be the signing one.
+#
 # Modes:
 #   chroot  (default) clean-chroot builds with devtools. Needs root and devtools.
 #           This is what CI and releases use.
@@ -19,7 +23,6 @@
 # Environment:
 #   REPO_DIR     output directory (default: repo/x86_64)
 #   BUILD_DIR    scratch directory (default: build)
-#   GPGKEY       if set, sign every package and the database with this key
 #   BUILD_USER   unprivileged user for builds when running as root (default: builder,
 #                or $SUDO_USER when run through sudo)
 #   AUR_URL      where AUR package bases are cloned from (default: https://aur.archlinux.org)
@@ -326,14 +329,7 @@ add_to_repo() {
         cp -f "$f" "$REPO_DIR/"
         pkgs+=("$REPO_DIR/$(basename "$f")")
     done <<<"$list"
-    if [[ -n "${GPGKEY:-}" ]]; then
-        for f in "${pkgs[@]}"; do
-            gpg --batch --yes --detach-sign --use-agent -u "$GPGKEY" "$f"
-        done
-        repo-add -q -s -v -k "$GPGKEY" -R "$REPO_DIR/$REPO_NAME.db.tar.zst" "${pkgs[@]}"
-    else
-        repo-add -q -R "$REPO_DIR/$REPO_NAME.db.tar.zst" "${pkgs[@]}"
-    fi
+    repo-add -q -R "$REPO_DIR/$REPO_NAME.db.tar.zst" "${pkgs[@]}"
     sync_chroot_repo
 }
 

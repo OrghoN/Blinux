@@ -10,12 +10,15 @@ pkgs="$1"
 shift
 image="${ARCH_IMAGE:-archlinux:base-devel}"
 
+# The signing keyring (GNUPGHOME, GPGKEY) stays outside: scripts/sign-repo.sh
+# signs on the runner, where import-key.sh's gpg-agent holds the passphrase.
+# Inside, makechrootpkg would hand GNUPGHOME to the build user to check
+# source signatures with, and that user can't read it.
 env_args=()
-for var in GPGKEY GNUPGHOME SOURCE_DATE_EPOCH STRICT BUILD_USER; do
+for var in SOURCE_DATE_EPOCH STRICT BUILD_USER; do
     [[ -n "${!var:-}" ]] && env_args+=(-e "$var")
 done
 mounts=(-v "$PWD:/src")
-[[ -n "${GNUPGHOME:-}" ]] && mounts+=(-v "$GNUPGHOME:$GNUPGHOME")
 [[ -e /dev/kvm ]] && mounts+=(--device /dev/kvm)
 
 # shellcheck disable=SC2016 # expanded inside the container
