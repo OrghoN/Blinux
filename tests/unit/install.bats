@@ -115,8 +115,8 @@ load helpers
 
 @test "interactive: answers become the same config" {
     local cfg="$BATS_TEST_TMPDIR/cfg.json"
-    run bash -c "printf '%s\n' 2 erase erase no '' tester pw pw '' '' yes 3 no no yes yes no | \
-        BLINUX_ONLINE=1 LSBLK_FILE='$FIXTURES/hw/lsblk.json' LIVE_DEVICE=/dev/sda \
+    run bash -c "printf '%s\n' 1 2 erase erase no 1 '' tester pw pw '' '' yes 3 no no yes yes no | \
+        EFI_DIR='$BATS_TEST_TMPDIR' BLINUX_ONLINE=1 LSBLK_FILE='$FIXTURES/hw/lsblk.json' LIVE_DEVICE=/dev/sda \
         LSPCI_FILE='$FIXTURES/hw/lspci-hybrid-intel-nvidia.txt' CPUINFO_FILE='$FIXTURES/hw/cpuinfo-intel.txt' \
         '$TOOLS/blinux-install' --dry-run --save-config '$cfg'"
     [ "$status" -eq 0 ]
@@ -131,7 +131,7 @@ load helpers
 }
 
 @test "interactive: not typing 'erase' twice stops with nothing changed" {
-    run bash -c "printf '%s\n' 1 erase nope | LSBLK_FILE='$FIXTURES/hw/lsblk.json' LIVE_DEVICE=/dev/sda \
+    run bash -c "printf '%s\n' 1 erase nope | EFI_DIR=/nonexistent LSBLK_FILE='$FIXTURES/hw/lsblk.json' LIVE_DEVICE=/dev/sda \
         BLINUX_ONLINE=1 '$TOOLS/blinux-install' --dry-run"
     [ "$status" -ne 0 ]
     [[ "$output" == *"Not confirmed. Nothing was changed."* ]]
@@ -140,8 +140,8 @@ load helpers
 
 @test "interactive: a bad user name is explained and asked again" {
     local cfg="$BATS_TEST_TMPDIR/cfg.json"
-    run bash -c "printf '%s\n' 1 erase erase no no Root tester pw pw '' '' yes 1 no no no no no | \
-        BLINUX_ONLINE=1 LSBLK_FILE='$FIXTURES/hw/lsblk.json' LIVE_DEVICE=/dev/sda \
+    run bash -c "printf '%s\n' 1 erase erase no '' no Root tester pw pw '' '' yes 1 no no no no no | \
+        EFI_DIR=/nonexistent BLINUX_ONLINE=1 LSBLK_FILE='$FIXTURES/hw/lsblk.json' LIVE_DEVICE=/dev/sda \
         LSPCI_FILE='$FIXTURES/hw/lspci-amd.txt' CPUINFO_FILE='$FIXTURES/hw/cpuinfo-amd.txt' \
         '$TOOLS/blinux-install' --dry-run --save-config '$cfg'"
     [ "$status" -eq 0 ]
@@ -216,4 +216,160 @@ load helpers
     [ "$status" -eq 0 ]
     [[ "$output" == *"the open source drivers stay in use"* ]]
     [[ "$output" == *"write /mnt/etc/blinux/graphics"* ]]
+}
+
+# ---------------------------------------------------------------- dual boot and home
+
+@test "dual boot in free space: nothing is erased, and Windows' ESP is shared" {
+    install_dry_run "$FIXTURES/install/dualboot.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"sgdisk --zap-all"* ]]
+    [[ "$output" != *"wipefs --all --force /dev/vda "* && "$output" != *"wipefs --all --force /dev/vda"$'\n'* ]]
+    [[ "$output" != *"sgdisk -d"* ]]
+    # New partitions take the free numbers, inside the free space only.
+    [[ "$output" == *"sgdisk -n 4:42182656:44279807 -t 4:ea00 -c 4:blinux-boot -n 5:44279808:107194367 -t 5:8304 -c 5:blinux -n 6:107194368:167772126 -t 6:8302 -c 6:blinux-home /dev/vda"* ]]
+    [[ "$output" != *"mkfs.fat -F 32 -n EFI /dev/vda1"* ]]
+    [[ "$output" != *"/dev/vda3"* ]]
+    [[ "$output" == *"mount --mkdir /dev/vda1 /mnt/efi"* ]]
+    [[ "$output" == *"bootctl install --esp-path=/efi --boot-path=/boot"* ]]
+    [[ "$output" == *"write /mnt/efi/loader/loader.conf"* ]]
+    [[ "$output" == *"write /mnt/boot/loader/entries/blinux.conf"* ]]
+}
+
+@test "a new encrypted home is unlocked by a key file in the encrypted root" {
+    install_dry_run "$FIXTURES/install/dualboot.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"cryptsetup luksFormat --type luks2 --batch-mode --key-file=- /dev/vda6"* ]]
+    [[ "$output" == *"luksAddKey --key-file=- /dev/vda6 /mnt/etc/cryptsetup-keys.d/blinuxhome.key"* ]]
+    [[ "$output" == *"mkfs.ext4 -F -L home /dev/mapper/blinuxhome"* ]]
+    [[ "$output" == *"mount --mkdir /dev/mapper/blinuxhome /mnt/home"* ]]
+    [[ "$output" == *"write /mnt/etc/crypttab"* ]]
+    [[ "$output" == *"cryptsetup close blinuxhome"* ]]
+    [[ "$output" != *blinux-test-passphrase* ]]
+}
+
+@test "replacing a partition deletes only it, and reuses its number" {
+    install_dry_run "$FIXTURES/install/home-existing.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"wipefs --all --force /dev/vda1"* ]]
+    [[ "$output" == *"sgdisk -d 1 /dev/vda"* ]]
+    [[ "$output" == *"sgdisk -n 1:2048:2099199 -t 1:ef00 -c 1:EFI -n 3:2099200:62916607 -t 3:8304 -c 3:blinux /dev/vda"* ]]
+    [[ "$output" != *"sgdisk -d 2"* ]]
+    [[ "$output" == *"bootctl install --esp-path=/boot"* ]]
+}
+
+@test "a kept encrypted home is unlocked before anything changes, never formatted" {
+    install_dry_run "$FIXTURES/install/home-existing.json"
+    [ "$status" -eq 0 ]
+    open="$(grep -n 'cryptsetup open --key-file=- /dev/vda2 blinuxhome' <<<"$output" | cut -d: -f1)"
+    step1="$(grep -n '^Step 1 of' <<<"$output" | cut -d: -f1)"
+    [ -n "$open" ] && ((open < step1))
+    [[ "$output" != *"luksFormat"* ]]
+    [[ "$output" != *"mkfs.ext4 -F -L home"* ]]
+    [[ "$output" == *"mount --mkdir /dev/mapper/blinuxhome /mnt/home"* ]]
+    [[ "$output" == *"type its passphrase"* ]]
+    [[ "$output" != *old-home-passphrase* ]]
+}
+
+@test "a kept home folder is given to the new user, with Blinux's missing files added" {
+    MNT="$BATS_TEST_TMPDIR/mnt"
+    mkdir -p "$MNT/home/tester"
+    install_dry_run "$FIXTURES/install/home-existing.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Keeping the files already in /home/tester."* ]]
+    [[ "$output" == *"useradd -M -G wheel -s /usr/bin/zsh tester"* ]]
+    [[ "$output" == *"cp -a --update=none /etc/skel/. /home/tester/"* ]]
+    [[ "$output" == *"chown -R tester: /home/tester"* ]]
+}
+
+@test "with root encrypted, a kept encrypted home gets a key file too" {
+    jq '.encrypt = true | .passphrase = "root-pass"' "$FIXTURES/install/home-existing.json" >"$BATS_TEST_TMPDIR/home-existing.json"
+    install_dry_run "$BATS_TEST_TMPDIR/home-existing.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"luksAddKey --key-file=- /dev/vda2 /mnt/etc/cryptsetup-keys.d/blinuxhome.key"* ]]
+    [[ "$output" != *"luksFormat --type luks2 --batch-mode --key-file=- /dev/vda2"* ]]
+    [[ "$output" != *"type its passphrase"* ]]
+}
+
+@test "home on a new partition of a whole disk: root gets its size, home the rest" {
+    jq '.home = {mode: "new", root_size_gib: 25}' "$FIXTURES/install/minimal.json" >"$BATS_TEST_TMPDIR/home-new.json"
+    install_dry_run "$BATS_TEST_TMPDIR/home-new.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"sgdisk -n1:0:+1G -t1:ef00 -c1:EFI -n2:0:+25G -t2:8304 -c2:blinux -n3:0:0 -t3:8302 -c3:blinux-home /dev/vda"* ]]
+    [[ "$output" == *"mkfs.ext4 -F -L home /dev/vda3"* ]]
+    [[ "$output" != *crypttab* ]]
+    jq '.home = {mode: "new", root_size_gib: 25}' "$FIXTURES/install/bios.json" >"$BATS_TEST_TMPDIR/home-new-bios.json"
+    install_dry_run "$BATS_TEST_TMPDIR/home-new-bios.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"-n3:0:+25G -t3:8304 -c3:blinux -n4:0:0 -t4:8302 -c4:blinux-home /dev/vda"* ]]
+}
+
+@test "without a size, the system partition gets half of a small disk" {
+    jq '.home = {mode: "new"}' "$FIXTURES/install/minimal.json" >"$BATS_TEST_TMPDIR/home-new.json"
+    install_dry_run "$BATS_TEST_TMPDIR/home-new.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"-n2:0:+20G"* ]]
+}
+
+@test "plans that can't work stop before anything changes" {
+    local bad
+    # Too big a system partition for the free space.
+    jq '.home.root_size_gib = 57' "$FIXTURES/install/dualboot.json" >"$BATS_TEST_TMPDIR/a.json"
+    # The EFI system partition can't be replaced.
+    jq '.partition = "/dev/vda1" | .layout = "partition"' "$FIXTURES/install/dualboot.json" >"$BATS_TEST_TMPDIR/b.json"
+    # A Windows partition can't be kept as home.
+    jq '.home = {mode: "existing", partition: "/dev/vda3"}' "$FIXTURES/install/dualboot.json" >"$BATS_TEST_TMPDIR/c.json"
+    # An empty disk has no free space to install in.
+    jq '.layout = "free-space"' "$FIXTURES/install/minimal.json" >"$BATS_TEST_TMPDIR/d.json"
+    for bad in a b c d; do
+        DISKS=dualboot
+        [ "$bad" = d ] && DISKS=blank
+        install_dry_run "$BATS_TEST_TMPDIR/$bad.json"
+        [ "$status" -ne 0 ]
+        [[ "$output" != *"Step 1"* ]]
+        [[ "$output" != *"DRY-RUN: sgdisk"* ]]
+    done
+}
+
+@test "a home partition on the disk being erased is refused" {
+    jq '.home = {mode: "existing", partition: "/dev/vda2", keep: false}' "$FIXTURES/install/minimal.json" >"$BATS_TEST_TMPDIR/h.json"
+    DISKS=home-existing install_dry_run "$BATS_TEST_TMPDIR/h.json"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"would be erased"* ]]
+}
+
+@test "interactive: dual boot in free space with a new home partition" {
+    local cfg="$BATS_TEST_TMPDIR/cfg.json" d="$FIXTURES/disks/dualboot"
+    run bash -c "printf '%s\n' 2 1 no 2 30 '' tester pw pw '' '' 1 no no no no no | \
+        EFI_DIR='$BATS_TEST_TMPDIR' BLINUX_ONLINE=1 LSBLK_FILE='$d/disks.json' \
+        LSBLK_PARTS_FILE='$d/lsblk.json' SFDISK_DIR='$d' \
+        LSPCI_FILE='$FIXTURES/hw/lspci-amd.txt' CPUINFO_FILE='$FIXTURES/hw/cpuinfo-other.txt' \
+        '$TOOLS/blinux-install' --dry-run --save-config '$cfg'"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Option 1 of 1: 64 gigabytes free on /dev/vda"* ]]
+    [[ "$output" == *"/dev/vda3, 21 gigabytes, Windows file system, named Windows"* ]]
+    [[ "$output" == *"The system gets 30 gigabytes, and home 28."* ]]
+    [ "$(jq -r .layout "$cfg")" = free-space ]
+    [ "$(jq -r .free_start "$cfg")" = 42182656 ]
+    [ "$(jq -c .home "$cfg")" = '{"mode":"new","root_size_gib":30}' ]
+}
+
+@test "interactive: replace a partition, and keep an encrypted home" {
+    local cfg="$BATS_TEST_TMPDIR/cfg.json" d="$FIXTURES/disks/home-existing"
+    run bash -c "printf '%s\n' 3 1 1 erase erase no 3 1 yes secret '' tester pw pw '' '' 1 no no no no no | \
+        EFI_DIR='$BATS_TEST_TMPDIR' BLINUX_ONLINE=1 LSBLK_FILE='$d/disks.json' \
+        LSBLK_PARTS_FILE='$d/lsblk.json' SFDISK_DIR='$d' \
+        LSPCI_FILE='$FIXTURES/hw/lspci-amd.txt' CPUINFO_FILE='$FIXTURES/hw/cpuinfo-other.txt' \
+        '$TOOLS/blinux-install' --dry-run --save-config '$cfg'"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .layout "$cfg")" = partition ]
+    [ "$(jq -r .partition "$cfg")" = /dev/vda1 ]
+    [ "$(jq -c .home "$cfg")" = '{"mode":"existing","partition":"/dev/vda2","keep":true,"passphrase":"secret"}' ]
+}
+
+@test "interactive: BIOS installs go straight to a whole disk" {
+    run bash -c "printf '%s\n' 1 erase nope | EFI_DIR=/nonexistent LSBLK_FILE='$FIXTURES/hw/lsblk.json' \
+        LIVE_DEVICE=/dev/sda BLINUX_ONLINE=1 '$TOOLS/blinux-install' --dry-run"
+    [[ "$output" == *"started the installer in BIOS mode"* ]]
+    [[ "$output" != *"Where should Blinux be installed?"* ]]
 }

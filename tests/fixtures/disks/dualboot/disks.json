@@ -1,0 +1,6 @@
+{
+   "blockdevices": [
+      {"name": "sr0", "path": "/dev/sr0", "size": 3758096384, "model": "QEMU DVD-ROM", "type": "rom", "tran": "sata", "rm": true, "ro": false},
+      {"name": "vda", "path": "/dev/vda", "size": 85899345920, "model": null, "type": "disk", "tran": null, "rm": false, "ro": false}
+   ]
+}

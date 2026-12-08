@@ -1,0 +1,11 @@
+{
+   "blockdevices": [
+      {"name": "sr0", "path": "/dev/sr0", "size": 3758096384, "fstype": "iso9660", "label": "BLINUX", "partlabel": null, "parttype": null, "type": "rom"},
+      {"name": "vda", "path": "/dev/vda", "size": 64424509440, "fstype": null, "label": null, "partlabel": null, "parttype": null, "type": "disk",
+         "children": [
+            {"name": "vda1", "path": "/dev/vda1", "size": 32212254720, "fstype": "ext4", "label": "oldlinux", "partlabel": "oldlinux", "parttype": "4f68bce3-e8cd-4db1-96e7-fbcaf984b709", "type": "part"},
+            {"name": "vda2", "path": "/dev/vda2", "size": 10737418240, "fstype": "crypto_LUKS", "label": null, "partlabel": "oldhome", "parttype": "933ac7e1-2eb4-4f13-b844-0e14e2aef915", "type": "part"}
+         ]
+      }
+   ]
+}

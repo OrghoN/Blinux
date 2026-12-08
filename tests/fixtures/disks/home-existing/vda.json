@@ -1,0 +1,28 @@
+{
+   "partitiontable": {
+      "label": "gpt",
+      "id": "4424BA9B-83BB-43DE-90BB-EF060493DCB1",
+      "device": "/dev/vda",
+      "unit": "sectors",
+      "firstlba": 2048,
+      "lastlba": 125829086,
+      "sectorsize": 512,
+      "partitions": [
+         {
+            "node": "/dev/vda1",
+            "start": 2048,
+            "size": 62914560,
+            "type": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",
+            "uuid": "3FDDF78F-ED23-4058-9AE1-7F9D5E40CC36",
+            "name": "oldlinux"
+         },{
+            "node": "/dev/vda2",
+            "start": 62916608,
+            "size": 20971520,
+            "type": "933AC7E1-2EB4-4F13-B844-0E14E2AEF915",
+            "uuid": "5D38389E-361D-4446-927D-8879DAAFCDDF",
+            "name": "oldhome"
+         }
+      ]
+   }
+}

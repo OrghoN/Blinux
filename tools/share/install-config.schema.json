@@ -7,7 +7,28 @@
   "required": ["disk", "username", "password"],
   "additionalProperties": false,
   "properties": {
-    "disk": {"type": "string", "pattern": "^/dev/", "description": "Whole disk to erase, e.g. /dev/nvme0n1"},
+    "disk": {"type": "string", "pattern": "^/dev/", "description": "The disk to install on, e.g. /dev/nvme0n1. With layout erase, all of it is erased"},
+    "layout": {
+      "enum": ["erase", "free-space", "partition"],
+      "default": "erase",
+      "description": "erase: the whole disk. free-space: free space on the disk, next to other systems, erasing nothing. partition: in place of the partition named by partition. free-space and partition need UEFI and a GPT disk, and share its EFI system partition"
+    },
+    "partition": {"type": "string", "pattern": "^/dev/", "description": "With layout partition: the partition to erase and replace, e.g. /dev/nvme0n1p4"},
+    "free_start": {"type": "integer", "minimum": 0, "description": "With layout free-space: a sector inside the free space to use. Default: the largest free space on the disk"},
+    "home": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Where home folders go",
+      "properties": {
+        "mode": {"enum": ["same", "new", "existing"], "default": "same", "description": "same: on the system partition. new: a new partition after the system partition. existing: a partition that already exists"},
+        "root_size_gib": {"type": "integer", "minimum": 20, "description": "With mode new: the system partition's size; home gets the rest. Default: 100, or half the space when there's less than 150"},
+        "partition": {"type": "string", "pattern": "^/dev/", "description": "With mode existing: the partition, e.g. /dev/sda4"},
+        "keep": {"type": "boolean", "default": true, "description": "With mode existing: keep its files, which needs ext4, btrfs or xfs, optionally inside LUKS. false erases it and makes a new home there"},
+        "passphrase": {"type": "string", "description": "With mode existing and keep: the passphrase of a LUKS-encrypted home partition"}
+      },
+      "if": {"properties": {"mode": {"const": "existing"}}, "required": ["mode"]},
+      "then": {"required": ["partition"]}
+    },
     "firmware": {"enum": ["auto", "uefi", "bios"], "default": "auto"},
     "encrypt": {"type": "boolean", "default": false},
     "passphrase": {"type": "string", "description": "LUKS passphrase; required when encrypt is true"},
@@ -37,6 +58,18 @@
     "broadcom_wl": {"type": "boolean", "default": false},
     "reboot": {"type": "boolean", "default": false}
   },
-  "if": {"properties": {"encrypt": {"const": true}}, "required": ["encrypt"]},
-  "then": {"required": ["passphrase"]}
+  "allOf": [
+    {
+      "if": {"properties": {"encrypt": {"const": true}}, "required": ["encrypt"]},
+      "then": {"required": ["passphrase"]}
+    },
+    {
+      "if": {"properties": {"layout": {"const": "partition"}}, "required": ["layout"]},
+      "then": {"required": ["partition"]}
+    },
+    {
+      "if": {"properties": {"layout": {"enum": ["free-space", "partition"]}}, "required": ["layout"]},
+      "then": {"properties": {"firmware": {"enum": ["auto", "uefi"]}}}
+    }
+  ]
 }

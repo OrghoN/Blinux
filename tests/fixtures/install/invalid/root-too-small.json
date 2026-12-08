@@ -1,0 +1,1 @@
+{"disk": "/dev/vda", "firmware": "uefi", "home": {"mode": "new", "root_size_gib": 5}, "username": "tester", "password": "blinux-test"}

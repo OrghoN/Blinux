@@ -63,18 +63,194 @@ fi
 
 # ---------------------------------------------------------------- questions
 
-ask_disk() {
-    local lines=() options=() path size tran model i
-    mapfile -t lines < <(disks)
-    ((${#lines[@]})) || die "No disks were found to install on."
-    for i in "${lines[@]}"; do
+# pick_disk QUESTION [gpt]: read out the disks, print the chosen one's
+# "<path> <size>". With gpt, only disks with a GPT partition table; returns 1
+# if there are none.
+pick_disk() {
+    local question="$1" only="${2:-}" lines=() options=() path size tran model i n
+    while read -r i; do
         read -r path size tran model <<<"$i"
+        [[ "$only" == gpt && "$(partition_table "$path")" != gpt ]] && continue
+        lines+=("$path $size")
         options+=("$path, $(human_size "$size"), $model, connected by $tran")
-    done
-    local n
-    n="$(choose "Which disk should Blinux be installed on? Everything on it will be erased." 1 "${options[@]}")"
-    read -r DISK _ <<<"${lines[n - 1]}"
+    done < <(disks)
+    ((${#lines[@]})) || return 1
+    n="$(choose "$question" 1 "${options[@]}")"
+    printf '%s\n' "${lines[n - 1]}"
+}
+
+ask_disk() {
+    local line size
+    line="$(pick_disk "Which disk should Blinux be installed on? Everything on it will be erased.")" ||
+        die "No disks were found to install on."
+    read -r DISK size <<<"$line"
+    AVAIL_GIB=$(($(gib "$size") - 2))
     confirm_twice "All data on $DISK will be erased." erase || die "Not confirmed. Nothing was changed."
+}
+
+# ask_free_space: choose free space on a GPT disk. Returns 1 if there is none.
+ask_free_space() {
+    local lines=() options=() path size tran model first bytes i n
+    while read -r i; do
+        read -r path size tran model <<<"$i"
+        [[ "$(partition_table "$path")" == gpt ]] || continue
+        while read -r first _ bytes; do
+            (($(gib "$bytes") > MIN_ROOT_GIB)) || continue
+            lines+=("$path $first $bytes")
+            options+=("$(human_size "$bytes") free on $path, $model")
+        done < <(free_regions "$path")
+    done < <(disks)
+    if ((${#lines[@]} == 0)); then
+        say "No disk has $((MIN_ROOT_GIB + 1)) gigabytes of free space in one piece."
+        say "To make room next to Windows, shrink its partition in Windows' Disk Management, then start this installer again. Or choose another way to install."
+        return 1
+    fi
+    n="$(choose "Which free space should Blinux use? Nothing on the disk is erased." 1 "${options[@]}")"
+    read -r DISK FREE_START bytes <<<"${lines[n - 1]}"
+    LAYOUT=free-space
+    AVAIL_GIB=$(($(gib "$bytes") - 1))
+    say_kept_partitions
+}
+
+say_kept_partitions() {
+    local line
+    say "These partitions on $DISK stay as they are:"
+    while IFS= read -r line; do
+        [[ "$line" == "$OLD_PART"$'\t'* ]] && continue
+        say "  $(describe_partition "$line")"
+    done < <(disk_partitions "$DISK")
+}
+
+# ask_partition: choose one partition to replace. Returns 1 if none can be.
+ask_partition() {
+    local line lines=() options=() path size fs label type n
+    line="$(pick_disk "Which disk holds the partition to replace?" gpt)" || {
+        [[ -n "$(disks)" ]] || exit 1
+        say "No disk has a GPT partition table, so Blinux can only be installed on a whole disk."
+        return 1
+    }
+    read -r DISK _ <<<"$line"
+    while IFS= read -r line; do
+        IFS=$'\t' read -r path size fs label type <<<"$line"
+        [[ "${type,,}" == "$ESP_TYPE" ]] && continue
+        (($(gib "$size") > MIN_ROOT_GIB)) || continue
+        lines+=("$path $size")
+        options+=("$(describe_partition "$line")")
+    done < <(disk_partitions "$DISK")
+    if ((${#lines[@]} == 0)); then
+        say "No partition on $DISK is big enough: Blinux needs more than $MIN_ROOT_GIB gigabytes."
+        return 1
+    fi
+    n="$(choose "Which partition should Blinux replace? Everything on it will be erased." 1 "${options[@]}")"
+    read -r OLD_PART size <<<"${lines[n - 1]}"
+    LAYOUT=partition
+    AVAIL_GIB=$(($(gib "$size") - 1))
+    say_kept_partitions
+    confirm_twice "All data on $OLD_PART will be erased." erase || die "Not confirmed. Nothing was changed."
+}
+
+ask_install_place() {
+    LAYOUT=erase FREE_START="" OLD_PART="" AVAIL_GIB=""
+    if [[ "$(boot_mode)" != uefi ]]; then
+        say "This computer started the installer in BIOS mode, so Blinux can only be installed on a whole disk. To install it next to another system, start the install medium in UEFI mode."
+        ask_disk
+        return
+    fi
+    local n
+    while true; do
+        # choose dies at the end of input, but only in its subshell: exit too.
+        n="$(choose "Where should Blinux be installed?" 1 \
+            "On a whole disk. Everything on that disk is erased" \
+            "Next to another system, such as Windows, in free space on a disk. Nothing is erased" \
+            "In place of one partition you choose. Only that partition is erased")" || exit 1
+        case "$n" in
+            1)
+                ask_disk
+                return
+                ;;
+            2) ask_free_space && return ;;
+            3) ask_partition && return ;;
+        esac
+    done
+}
+
+# ask_home_size: the system partition's size; home gets the rest.
+ask_home_size() {
+    if [[ -n "$AVAIL_GIB" ]] && ((AVAIL_GIB < MIN_ROOT_GIB + MIN_HOME_GIB)); then
+        say "There are only $AVAIL_GIB gigabytes for Blinux, too little to give home a partition of its own."
+        return 1
+    fi
+    local def size most
+    def="$(default_root_gib "${AVAIL_GIB:-200}")"
+    most=$((${AVAIL_GIB:-100000} - MIN_HOME_GIB))
+    while true; do
+        size="$(ask "How many gigabytes should the system partition get? Home gets the rest${AVAIL_GIB:+ of the $AVAIL_GIB gigabytes}." "$def")" || exit 1
+        if [[ "$size" =~ ^[0-9]+$ ]] && ((size >= MIN_ROOT_GIB && size <= most)); then
+            ROOT_GIB="$size"
+            [[ -z "$AVAIL_GIB" ]] || say "The system gets $size gigabytes, and home $((AVAIL_GIB - size))."
+            return 0
+        fi
+        say "Type a whole number from $MIN_ROOT_GIB to $most."
+    done
+}
+
+# ask_home_passphrase PART: the passphrase of an existing encrypted partition,
+# typed once, and checked when not a dry run.
+ask_home_passphrase() {
+    local part="$1" pass
+    while true; do
+        say "$part is encrypted. Type its passphrase. Typing is silent." >&2
+        IFS= read -r -s pass || die "no answer (end of input)"
+        if [[ "$DRY_RUN" == 1 ]] ||
+            printf '%s' "$pass" | cryptsetup open --test-passphrase --key-file=- "$part" 2>/dev/null; then
+            printf '%s\n' "$pass"
+            return 0
+        fi
+        say "That passphrase didn't unlock $part. Try again." >&2
+    done
+}
+
+# ask_existing_home: choose a partition for home. Returns 1 if none can be.
+ask_existing_home() {
+    local line lines=() options=() path size fs label type n
+    while IFS= read -r line; do
+        IFS=$'\t' read -r path size fs label type <<<"$line"
+        case "$fs" in ext4 | btrfs | xfs | crypto_LUKS) ;; *) continue ;; esac
+        [[ "$path" == "$OLD_PART" ]] && continue
+        [[ "$LAYOUT" == erase && "$(partition_disk_of "$path")" == "$DISK" ]] && continue
+        lines+=("$path $fs")
+        options+=("$(describe_partition "$line")")
+    done < <(all_partitions)
+    if ((${#lines[@]} == 0)); then
+        say "No partition was found that can hold home folders: it must be ext4, btrfs or xfs, or encrypted, and not on the disk being erased."
+        return 1
+    fi
+    n="$(choose "Which partition should hold home folders?" 1 "${options[@]}")"
+    read -r HOME_PART fs <<<"${lines[n - 1]}"
+    if ask_yes_no "Keep the files on $HOME_PART? Answer no to erase it and start it empty." yes; then
+        HOME_KEEP=true
+        [[ "$fs" == crypto_LUKS ]] && HOME_PASS="$(ask_home_passphrase "$HOME_PART")"
+    else
+        confirm_twice "All data on $HOME_PART will be erased." erase || return 1
+        HOME_KEEP=false
+    fi
+    return 0
+}
+
+ask_home() {
+    HOME_MODE=same HOME_PART="" HOME_KEEP=true HOME_PASS="" ROOT_GIB=""
+    local n
+    while true; do
+        n="$(choose "Where should home folders, with your own files and settings, be kept?" 1 \
+            "On the same partition as the system" \
+            "On a new partition of their own, so the system can be reinstalled without touching them" \
+            "On a partition that already exists, such as one kept from an earlier install")" || exit 1
+        case "$n" in
+            1) return ;;
+            2) ask_home_size && HOME_MODE=new && return ;;
+            3) ask_existing_home && HOME_MODE=existing && return ;;
+        esac
+    done
 }
 
 ask_username() {
@@ -128,13 +304,16 @@ interactive_config() {
         say "There is no network connection. The base system can still be installed from the install medium; drivers and optional stacks need a network."
     fi
 
-    ask_disk
+    ask_install_place
 
-    local encrypt=false passphrase=""
-    if ask_yes_no "Encrypt the disk? You will type a passphrase every time the computer starts." no; then
+    local encrypt=false passphrase="" what="the disk"
+    [[ "$LAYOUT" == erase ]] || what="Blinux's partitions"
+    if ask_yes_no "Encrypt $what? You will type a passphrase every time the computer starts." no; then
         encrypt=true
         passphrase="$(ask_secret "Choose a disk encryption passphrase.")"
     fi
+
+    ask_home
 
     local console_speech=false
     if ask_yes_no "Turn on speech on the text consoles too? The desktop always has speech from Orca." no; then
@@ -179,20 +358,34 @@ interactive_config() {
         broadcom=true
     fi
 
+    local home
+    home="$(jq -n --arg mode "$HOME_MODE" --arg root "$ROOT_GIB" --arg part "$HOME_PART" \
+        --argjson keep "$HOME_KEEP" --arg pass "$HOME_PASS" '
+        {mode: $mode}
+        + (if $mode == "new" then {root_size_gib: ($root | tonumber)} else {} end)
+        + (if $mode == "existing" then {partition: $part, keep: $keep} else {} end)
+        + (if $pass != "" then {passphrase: $pass} else {} end)')"
+
     CONFIG="$(jq -n \
+        --arg layout "$LAYOUT" --arg partition "$OLD_PART" --arg free_start "$FREE_START" \
+        --argjson home "$home" \
         --arg disk "$DISK" --argjson encrypt "$encrypt" --arg passphrase "$passphrase" \
         --argjson console_speech "$console_speech" --arg username "$user" \
         --arg password "$password" --arg hostname "$host" --arg timezone "$tz" \
         --arg microcode "$microcode" --arg graphics "$graphics" \
         --argjson dotfiles "$dotfiles" --arg url "$url" --argjson broadcom "$broadcom" \
         --args '{
-            disk: $disk, encrypt: $encrypt, passphrase: $passphrase,
+            layout: $layout, disk: $disk, home: $home,
+            encrypt: $encrypt, passphrase: $passphrase,
             console_speech: $console_speech, username: $username, password: $password,
             hostname: $hostname, timezone: $timezone, microcode: $microcode,
             graphics: $graphics, stacks: $ARGS.positional,
             dotfiles: {enabled: $dotfiles, url: $url},
             broadcom_wl: $broadcom
-        }' "${stacks[@]}")"
+        }
+        + (if $partition != "" then {partition: $partition} else {} end)
+        + (if $free_start != "" then {free_start: ($free_start | tonumber)} else {} end)
+        ' "${stacks[@]}")"
     validate_config
 }
 
@@ -200,8 +393,28 @@ summary() {
     local stacks
     stacks="$(jq -r '.stacks // [] | join(", ")' <<<"$CONFIG")"
     say "Here is what will happen:"
-    say "Erase $(cfg .disk) and install Blinux."
-    if [[ "$(cfg .encrypt false)" == true ]]; then say "Encrypt the disk."; fi
+    case "$(cfg .layout erase)" in
+        erase) say "Erase $(cfg .disk) and install Blinux." ;;
+        free-space) say "Install Blinux in free space on $(cfg .disk). Nothing on it is erased." ;;
+        partition) say "Erase the partition $(cfg .partition) and install Blinux there. The other partitions on $(cfg .disk) stay as they are." ;;
+    esac
+    case "$(cfg .home.mode same)" in
+        new)
+            local size
+            size="$(cfg .home.root_size_gib)"
+            say "Give home folders a new partition of their own${size:+, after a $size gigabyte system partition}."
+            ;;
+        existing)
+            if [[ "$(cfg .home.keep true)" == true ]]; then
+                say "Use $(cfg .home.partition) for home folders, keeping the files on it."
+            else
+                say "Erase $(cfg .home.partition) and use it for home folders."
+            fi
+            ;;
+    esac
+    if [[ "$(cfg .encrypt false)" == true ]]; then
+        if [[ "$(cfg .layout erase)" == erase ]]; then say "Encrypt the disk."; else say "Encrypt Blinux's partitions."; fi
+    fi
     say "Create the user $(cfg .username) on the computer $(cfg .hostname blinux), time zone $(cfg .timezone UTC)."
     say "Graphics: $(graphics_describe "$(cfg .graphics open)")."
     say "Optional stacks: ${stacks:-none}."

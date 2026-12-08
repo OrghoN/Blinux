@@ -6,6 +6,8 @@
 #   LSPCI_FILE   output of `lspci -mm -nn`
 #   CPUINFO_FILE /proc/cpuinfo
 #   LSBLK_FILE   output of `lsblk -J -d -b -o NAME,PATH,SIZE,MODEL,TYPE,TRAN,RM,RO`
+#   LSBLK_PARTS_FILE  output of `lsblk -J -b -o NAME,PATH,SIZE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,TYPE`
+#   SFDISK_DIR   a folder of `sfdisk --json DISK` outputs, one NAME.json per disk (vda.json)
 #   EFI_DIR      /sys/firmware/efi (present on UEFI boots)
 
 _lspci() {
@@ -124,4 +126,139 @@ network_online() {
     [[ "${BLINUX_OFFLINE:-0}" == 1 ]] && return 1
     [[ "${BLINUX_ONLINE:-0}" == 1 ]] && return 0
     curl -fsS --max-time 8 -o /dev/null https://archlinux.org/ 2>/dev/null
+}
+
+# ---------------------------------------------------------------- partitions
+#
+# For installing next to another system, or in place of one partition, and for
+# a separate home partition. Sizes are in bytes, positions in sectors.
+
+ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+# GiB, for the system partition and a separate home partition. Used by
+# install.sh and blinux-install.
+# shellcheck disable=SC2034
+MIN_ROOT_GIB=20
+# shellcheck disable=SC2034
+MIN_HOME_GIB=5
+GIB=1073741824
+
+_sfdisk_json() {
+    if [[ -n "${SFDISK_DIR:-}" ]]; then
+        cat "$SFDISK_DIR/$(basename "$1").json" 2>/dev/null || echo '{}'
+    else
+        sfdisk --json "$1" 2>/dev/null || echo '{}'
+    fi
+}
+
+_lsblk_parts() {
+    if [[ -n "${LSBLK_PARTS_FILE:-}" ]]; then
+        cat "$LSBLK_PARTS_FILE"
+    else
+        lsblk -J -b -o NAME,PATH,SIZE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,TYPE
+    fi
+}
+
+# partition_table DISK: "gpt", "dos", or "none"
+partition_table() {
+    _sfdisk_json "$1" | jq -r '.partitiontable.label // "none"'
+}
+
+# sector_size DISK: bytes per logical sector
+sector_size() {
+    _sfdisk_json "$1" | jq -r '.partitiontable.sectorsize // 512'
+}
+
+# free_regions DISK: one line per free region of at least 1 GiB, largest
+# first: "<first sector> <last sector> <bytes>". The first sector is rounded
+# up to a 1 MiB boundary, as partitioning tools do.
+free_regions() {
+    _sfdisk_json "$1" | jq -r '
+        .partitiontable // empty
+        | select(.label == "gpt") as $t
+        | ($t.sectorsize // 512) as $ss
+        | (1048576 / $ss) as $align
+        | ([$t.partitions[]? | {s: .start, e: (.start + .size - 1)}] | sort_by(.s)) as $parts
+        | (reduce $parts[] as $p ({prev: ($t.firstlba - 1), gaps: []};
+              .gaps += [{s: (.prev + 1), e: ($p.s - 1)}] | .prev = ([.prev, $p.e] | max))) as $r
+        | [($r.gaps + [{s: ($r.prev + 1), e: $t.lastlba}])[]
+           | .s = ((((.s + $align - 1) / $align) | floor) * $align)
+           | select((.e - .s + 1) * $ss >= 1073741824)
+           | .bytes = (.e - .s + 1) * $ss]
+        | sort_by(-.bytes)[]
+        | "\(.s) \(.e) \(.bytes)"'
+}
+
+# partition_extent DISK PART: "<first sector> <last sector> <number>" of PART
+partition_extent() {
+    _sfdisk_json "$1" | jq -r --arg node "$2" --arg disk "$1" '
+        .partitiontable.partitions[]? | select(.node == $node)
+        | "\(.start) \(.start + .size - 1) \(.node | ltrimstr($disk) | ltrimstr("p"))"'
+}
+
+# used_partition_numbers DISK: one partition number per line
+used_partition_numbers() {
+    _sfdisk_json "$1" | jq -r --arg disk "$1" '
+        .partitiontable.partitions[]? | .node | ltrimstr($disk) | ltrimstr("p")'
+}
+
+# esp_partition DISK: the disk's EFI system partition, if it has one
+esp_partition() {
+    _sfdisk_json "$1" | jq -r --arg esp "$ESP_TYPE" '
+        [.partitiontable.partitions[]? | select((.type | ascii_downcase) == $esp) | .node][0] // empty'
+}
+
+# disk_partitions DISK: one line per partition on DISK, tab-separated:
+# "<path>\t<bytes>\t<fstype>\t<label>\t<parttype>". Empty fields are "-".
+disk_partitions() {
+    _lsblk_parts | jq -r --arg disk "$1" '
+        .blockdevices[] | select(.path == $disk) | .children[]? | select(.type == "part")
+        | [.path, .size, (.fstype // "-"), (.label // .partlabel // "-"), (.parttype // "-")]
+        | map(tostring) | join("\t")'
+}
+
+# all_partitions: like disk_partitions, for every disk
+all_partitions() {
+    _lsblk_parts | jq -r '
+        .blockdevices[] | select(.type == "disk") | .children[]? | select(.type == "part")
+        | [.path, .size, (.fstype // "-"), (.label // .partlabel // "-"), (.parttype // "-")]
+        | map(tostring) | join("\t")'
+}
+
+# partition_fstype PART: the file system lsblk sees on PART, or "-"
+partition_fstype() {
+    _lsblk_parts | jq -r --arg part "$1" '
+        [.. | objects | select(.path? == $part) | .fstype // "-"][0] // "-"'
+}
+
+# disk_bytes DISK: the disk's size, or nothing if it isn't known
+disk_bytes() {
+    _lsblk_parts | jq -r --arg disk "$1" '[.blockdevices[] | select(.path == $disk) | .size][0] // empty'
+}
+
+# partition_disk_of PART: the whole disk PART is on
+partition_disk_of() {
+    _lsblk_parts | jq -r --arg part "$1" '
+        [.blockdevices[] | select(.type == "disk") | select(any(.children[]?; .path == $part)) | .path][0] // empty'
+}
+
+# describe_partition "<path>\t<bytes>\t<fstype>\t<label>\t<parttype>": for reading aloud
+describe_partition() {
+    local path size fs label type text
+    IFS=$'\t' read -r path size fs label type <<<"$1"
+    text="$path, $(human_size "$size")"
+    case "$fs" in
+        ntfs) text+=", Windows file system" ;;
+        vfat) text+=", FAT file system" ;;
+        crypto_LUKS) text+=", encrypted" ;;
+        -) text+=", no file system found" ;;
+        *) text+=", $fs" ;;
+    esac
+    [[ "${type,,}" == "$ESP_TYPE" ]] && text+=", EFI system partition"
+    [[ "$label" != - ]] && text+=", named $label"
+    printf '%s\n' "$text"
+}
+
+# gib BYTES: whole GiB, rounded down
+gib() {
+    echo $(($1 / GIB))
 }

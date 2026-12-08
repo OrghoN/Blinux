@@ -105,6 +105,27 @@ def test_first_boot(installed):
     if case == "encrypted" or case == "bios":
         assert "crypt" in vm.sh("lsblk -no TYPE /dev/vda* | sort -u | tr '\\n' ' '")
 
+    if case == "dualboot":
+        # Windows' partitions are untouched, its EFI partition is shared, and
+        # home is a partition of its own, unlocked by the root's passphrase.
+        assert vm.sh("lsblk -no LABEL /dev/vda3") == "Windows"
+        assert sudo(vm, "mount -o ro /dev/vda3 /mnt && cat /mnt/blinux-test-marker.txt; umount /mnt") == "Windows files"
+        assert vm.sh("findmnt -no SOURCE /efi") == "/dev/vda1"
+        assert sudo(vm, "test -f /efi/EFI/Microsoft/Boot/bootmgfw.efi && echo yes") == "yes"
+        assert sudo(vm, "test -f /boot/loader/entries/blinux.conf && echo yes") == "yes"
+        assert vm.sh("lsblk -no PARTLABEL /dev/vda4") == "blinux-boot"
+        assert vm.sh("findmnt -no SOURCE /home") == "/dev/mapper/blinuxhome"
+        assert vm.sh("lsblk -no PARTLABEL /dev/vda6") == "blinux-home"
+
+    if case == "home-existing":
+        # The old system partition is gone; the kept home and its files stay,
+        # now owned by the new user, with Blinux's shell setup added.
+        assert vm.sh("findmnt -no SOURCE /home") == "/dev/mapper/blinuxhome"
+        assert vm.sh("lsblk -no PARTLABEL /dev/vda2") == "oldhome"
+        assert vm.sh("cat ~/keep.txt") == "kept"
+        assert vm.sh("stat -c %U ~/keep.txt") == cfg["username"]
+        assert vm.sh("test -f ~/.zshrc && echo yes") == "yes"
+
     if case == "console-speech":
         # The router starts espeakup itself, so espeakup isn't enabled.
         assert vm.sh("systemctl is-enabled blinux-espeakup-router.service") == "enabled"

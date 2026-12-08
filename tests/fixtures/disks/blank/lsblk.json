@@ -1,0 +1,6 @@
+{
+   "blockdevices": [
+      {"name": "sr0", "path": "/dev/sr0", "size": 3758096384, "fstype": "iso9660", "label": "BLINUX", "partlabel": null, "parttype": null, "type": "rom"},
+      {"name": "vda", "path": "/dev/vda", "size": 42949672960, "fstype": null, "label": null, "partlabel": null, "parttype": null, "type": "disk"}
+   ]
+}

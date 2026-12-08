@@ -1,0 +1,4 @@
+{"disk": "/dev/vda", "firmware": "uefi", "layout": "free-space", "encrypt": true, "passphrase": "blinux-test-passphrase",
+ "home": {"mode": "new", "root_size_gib": 30},
+ "username": "tester", "password": "blinux-test", "hostname": "blinux-dual", "microcode": "none",
+ "graphics": "open", "stacks": []}

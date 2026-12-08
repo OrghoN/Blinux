@@ -94,15 +94,16 @@ blinux-install
 
 It asks these questions, one at a time:
 
-1. Which disk to install on. Each disk is read out with its size, model and connection. You then type the word erase twice to confirm.
-2. Whether to encrypt the disk, and if so, a passphrase, typed twice.
-3. Whether to turn on speech on the text consoles too.
-4. Your user name, then your password, typed twice.
-5. The computer's name and your time zone, for example America/Toronto.
-6. Whether to install microcode updates for your processor.
-7. Graphics drivers: open source, NVIDIA proprietary, or NVIDIA with CUDA. The installer reads out the graphics cards it found and suggests one.
-8. The optional stacks, one yes or no question each: AsTeR, documents, high energy physics, machine learning.
-9. Whether to set up dotfiles from a git repository. The default is `https://github.com/OrghoN/.dotfiles`.
+1. Where to install Blinux: on a whole disk, next to another system in free space, or in place of one partition. See [Dual boot and a separate home](#dual-boot-and-a-separate-home). Then which disk, free space or partition. Each is read out with its size, and disks with their model and connection. Before anything is erased, you type the word erase twice to confirm.
+2. Whether to encrypt, and if so, a passphrase, typed twice.
+3. Where to keep home folders: on the system partition, on a new partition of their own, or on a partition that already exists.
+4. Whether to turn on speech on the text consoles too.
+5. Your user name, then your password, typed twice.
+6. The computer's name and your time zone, for example America/Toronto.
+7. Whether to install microcode updates for your processor.
+8. Graphics drivers: open source, NVIDIA proprietary, or NVIDIA with CUDA. The installer reads out the graphics cards it found and suggests one.
+9. The optional stacks, one yes or no question each: AsTeR, documents, high energy physics, machine learning.
+10. Whether to set up dotfiles from a git repository. The default is `https://github.com/OrghoN/.dotfiles`.
 
 Then it reads back a summary, and nothing changes until you type install. While it works it says which of the 11 steps it is on, and says "Still working" every minute during long downloads. The detailed log is in `/var/log/blinux-install.log`. When it's done, remove the stick and reboot.
 
@@ -113,6 +114,30 @@ blinux-install --save-config answers.json
 blinux-install --dry-run --config answers.json
 blinux-install --config answers.json
 ```
+
+### Dual boot and a separate home
+
+The installer can keep what's already on a computer. It never shrinks or moves a partition: it uses free space, or one partition you give up.
+
+- **Next to another system, in free space.** Nothing is erased. The installer reads out each free space of more than 20 gigabytes, and the partitions that stay. To make room next to Windows, shrink its partition first in Windows' Disk Management (right-click Start, Disk Management, then Shrink Volume on the C: drive), then start the installer.
+- **In place of one partition,** such as an old Linux system. Only that partition is erased, after you type erase twice. The EFI system partition can't be chosen.
+
+Both need the install medium started in UEFI mode, and a disk with a GPT partition table, which every UEFI Windows uses. Blinux shares the disk's EFI system partition, mounted at `/efi`, and adds a 1 gigabyte boot partition of its own for its kernels, so a small Windows EFI partition never fills up. Blinux's boot menu starts Blinux after 3 seconds, and lists Windows too, but it's silent. To start Windows once, run this in Blinux, and the computer restarts into Windows:
+
+```sh
+systemctl reboot --boot-loader-entry=auto-windows
+```
+
+`bootctl list` reads out every entry in the boot menu, with the name to give `--boot-loader-entry`. Before installing next to Windows:
+
+- Turn off Fast Startup in Windows (Control Panel, Power Options, "Choose what the power buttons do"), so Windows really shuts down and its partitions are safe.
+- Have your BitLocker recovery key at hand: Windows may ask for it once after the boot menu changes.
+- Windows keeps the hardware clock in local time and Blinux in UTC, so one of them shows the wrong time. The usual fix is on the Windows side, setting the registry value `RealTimeIsUniversal`.
+
+**Home folders** can go on a partition of their own:
+
+- **A new partition.** You choose the system partition's size, 100 gigabytes by default, or half the space if there's less than 150, and home gets the rest. With encryption it's encrypted too, and unlocked by a key file inside the encrypted system, so you still type one passphrase at boot.
+- **A partition that already exists,** for example one kept from an earlier install. It can be ext4, btrfs or xfs, or encrypted with LUKS holding one of those; a btrfs `@home` or `home` subvolume is used if there is one. You can keep its files, or erase it and start empty. A folder already named after your new user is kept and given to that user, and Blinux's own files are added where missing. If it's encrypted, the installer asks for its passphrase and checks it before changing anything. With the system encrypted too, one passphrase at boot unlocks both; otherwise you type the home's passphrase at each boot.
 
 ## After the first boot
 

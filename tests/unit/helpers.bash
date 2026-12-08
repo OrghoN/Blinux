@@ -40,9 +40,14 @@ load_libs() {
     source "$REPO/tools/lib/packages.sh"
 }
 
-# Run the installer in dry-run mode on an install fixture.
+# Run the installer in dry-run mode on an install fixture. The disks it sees
+# are tests/fixtures/disks/CASE if there is one, else an empty disk, never the
+# machine's own. DISKS=NAME picks another.
 install_dry_run() {
+    local disks="${DISKS:-$(basename "$1" .json)}"
+    [[ -d "$FIXTURES/disks/$disks" ]] || disks=blank
     run env DRY_RUN=1 BLINUX_ONLINE="${ONLINE:-1}" BLINUX_OFFLINE="${OFFLINE:-0}" \
-        OFFLINE_REPO="${OFFLINE_REPO:-/nonexistent}" "$TOOLS/blinux-install" --dry-run \
-        --config "$1"
+        OFFLINE_REPO="${OFFLINE_REPO:-/nonexistent}" MNT="${MNT:-/mnt}" \
+        LSBLK_PARTS_FILE="$FIXTURES/disks/$disks/lsblk.json" SFDISK_DIR="$FIXTURES/disks/$disks" \
+        "$TOOLS/blinux-install" --dry-run --config "$1"
 }

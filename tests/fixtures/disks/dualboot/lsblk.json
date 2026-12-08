@@ -1,0 +1,12 @@
+{
+   "blockdevices": [
+      {"name": "sr0", "path": "/dev/sr0", "size": 3758096384, "fstype": "iso9660", "label": "BLINUX", "partlabel": null, "parttype": null, "type": "rom"},
+      {"name": "vda", "path": "/dev/vda", "size": 85899345920, "fstype": null, "label": null, "partlabel": null, "parttype": null, "type": "disk",
+         "children": [
+            {"name": "vda1", "path": "/dev/vda1", "size": 104857600, "fstype": "vfat", "label": "SYSTEM", "partlabel": "EFI system partition", "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "type": "part"},
+            {"name": "vda2", "path": "/dev/vda2", "size": 16777216, "fstype": null, "label": null, "partlabel": "Microsoft reserved partition", "parttype": "e3c9e316-0b5c-4db8-817d-f92df00215ae", "type": "part"},
+            {"name": "vda3", "path": "/dev/vda3", "size": 21474836480, "fstype": "ntfs", "label": "Windows", "partlabel": "Basic data partition", "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "type": "part"}
+         ]
+      }
+   ]
+}

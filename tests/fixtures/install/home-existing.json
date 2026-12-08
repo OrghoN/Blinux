@@ -1,0 +1,4 @@
+{"disk": "/dev/vda", "firmware": "uefi", "layout": "partition", "partition": "/dev/vda1",
+ "home": {"mode": "existing", "partition": "/dev/vda2", "keep": true, "passphrase": "old-home-passphrase"},
+ "username": "tester", "password": "blinux-test", "hostname": "blinux-home", "microcode": "none",
+ "graphics": "open", "stacks": []}
