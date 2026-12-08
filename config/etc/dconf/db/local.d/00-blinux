@@ -19,3 +19,9 @@ enable=true
 [org/gnome/settings-daemon/plugins/media-keys]
 # Super+Alt+S toggles Orca (GNOME's default binding, set explicitly)
 screenreader=['<Super><Alt>s']
+
+[org/gnome/shell]
+# Don't open GNOME Tour at first login: it can't be used from the keyboard or
+# with Orca, and it takes focus from the desktop. GNOME Shell opens the tour
+# while this is older than 40.beta; a huge version means "already shown".
+welcome-dialog-last-shown-version='4294967295'

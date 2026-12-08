@@ -117,3 +117,6 @@ def test_emacspeak_speaks(desktop):
 def test_screen_reader_setting(desktop):
     assert desktop.sh("gsettings get org.gnome.desktop.a11y.applications screen-reader-enabled") == "true"
     assert desktop.sh("gsettings get org.gnome.desktop.interface enable-animations") == "false"
+    # GNOME Tour can't be used with Orca, so it must not open at first login
+    assert desktop.sh("gsettings get org.gnome.shell welcome-dialog-last-shown-version") == "'4294967295'"
+    assert "gnome-tour" not in desktop.sh("pgrep -a gnome-tour || true")
