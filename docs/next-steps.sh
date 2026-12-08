@@ -10,7 +10,7 @@ exit 0
 # ---- Once in every new terminal
 source scripts/logged.sh
 
-# ---- 1. Rebuild, sign with the main key (asks for its passphrase; re-signs all 19), test them
+# ---- 1. Rebuild blinux-tools and blinux-config, sign them (asks for the passphrase), test them
 logged 01-repo.log sudo scripts/build-repo.sh
 sudo chown -R "$USER" repo/x86_64
 export GPG_TTY=$(tty)
@@ -29,11 +29,11 @@ BLINUX_TEST_REPO=repo/x86_64 logged 03-test-iso.log make test-iso PYTEST=".venv/
 logged 03-test-a11y.log make test-a11y PYTEST=".venv/bin/python -m pytest"
 logged 03-artifacts.log ls -lR tests/integration/artifacts/
 
-# ---- 4a. Write the ISO to a USB stick (replace sdX: everything on it is erased)
+# ---- 4a. Write the new ISO to the USB stick (replace sdX: everything on it is erased)
 logged 04-lsblk.log lsblk -o NAME,SIZE,MODEL,TRAN
 sudo dd if="$(ls -t out/blinux-*.iso | head -n 1)" of=/dev/sdX bs=4M status=progress oflag=sync
 
-# ---- 4b. On the live system: install from repo-testing until the first release
+# ---- 4b. On the TEST machine, booted from the stick: reinstall from repo-testing (whole disk; home on a new partition)
 BLINUX_SERVER=https://github.com/OrghoN/Blinux/releases/download/repo-testing blinux-install
 
 # ---- 4c. On the installed Blinux machine, after listening for the 4b checklist
@@ -44,6 +44,12 @@ logged 04-pactl.log pactl info
 logged 04-services.log systemctl --user status pulseaudio speech-dispatcher --no-pager
 logged 04-keyring.log pacman-key --list-keys C5B752656457DCABB5645E14FF32AE999CDAA004
 logged 04-pacman-sync.log sudo pacman -Sy
+logged 04-disks.log lsblk -o NAME,SIZE,FSTYPE,PARTLABEL,MOUNTPOINTS
+logged 04-orca-sleep.log dconf read /org/gnome/orca/default/sleep-mode/apps
+
+# ---- 4d. Optional, on a Windows computer (Fast Startup off, C: shrunk): install next to Windows, then from Blinux
+logged 04-dualboot-disks.log lsblk -o NAME,SIZE,FSTYPE,PARTLABEL,MOUNTPOINTS
+systemctl reboot --boot-loader-entry=auto-windows
 
 # ---- 5. DECtalk for AsTeR (on the installed Blinux machine from step 4)
 logged 05-install-aster.log sudo pacman -S blinux-aster

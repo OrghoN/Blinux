@@ -1,18 +1,75 @@
 # Blinux
 
-Linux distribution designed for the blind or visually impaired.
-It uses orca as the main screen reader in a gnome environment running on wayland, with xwayland providing x11 emulation for apps that still need it.
-It is based on arch linux and uses the auditory interface that the arch iso provides for installation using espeakup.
-Audio uses PulseAudio as the sound server, with PipeWire alongside it for screen capture and video, the same way they coexist on my machine, so espeakup, orca (through speech-dispatcher) and emacspeak can all speak.
-Emacspeak is also installed with emacs for coding and aster is also installed for reading mathematics and other technical documents.
-Both are built from source following the instructions on T.V. Raman's [Emacspeak manual](https://tvraman.github.io/emacspeak/manual/Quick-Installation.html) and [blog](https://emacspeak.blogspot.com/2022).
-zsh is the default shell and is managed by oh-my-zsh.
-The yay AUR helper is set up from the get go so AUR packages can be installed right after installation.
-It is designed to be used with the `OrghoN/.dotfiles` repository in github.
-It should also come equipped with standard development tools for high energy physics and machine learning.
-The packages on my computer are being used to get a first list of potentially useful packages together.
+Blinux is a Linux distribution for blind and visually impaired people, built on Arch Linux. It talks from the first boot menu to the finished desktop, so it can be installed and used without sight.
+
+- **Desktop:** GNOME on Wayland with the Orca screen reader. XWayland runs X11-only programs.
+- **Console and installer:** espeakup, the speakup screen reader with the eSpeak NG voice, the same talking console the Arch ISO uses.
+- **Audio:** PulseAudio is the sound server, so espeakup, Orca (through speech-dispatcher) and Emacspeak can all speak. PipeWire runs alongside it only for screen capture and video.
+- **Coding and technical reading:** Emacs with Emacspeak, and AsTeR for spoken mathematics, both built from source following T.V. Raman's [Emacspeak manual](https://tvraman.github.io/emacspeak/manual/Quick-Installation.html) and [blog](https://emacspeak.blogspot.com/2022).
+- **Shell and packages:** zsh with oh-my-zsh, and the yay AUR helper ready from the first login.
+- **Science stacks:** optional tools for high energy physics and machine learning.
+- **Dotfiles:** it's designed to work with the [`OrghoN/.dotfiles`](https://github.com/OrghoN/.dotfiles) repository, and can set up any other.
 
 This README is written to be read with a screen reader: every step is plain text followed by the exact commands, in order. The full design is in [docs/build-plan.md](docs/build-plan.md), and a record of how it was built is in [docs/build-log.md](docs/build-log.md).
+
+## Project status
+
+Blinux is working, but hasn't had its first release yet. As of December 2026:
+
+- **Works and is tested automatically:** every package builds and passes its smoke test, and the ISO builds, locally and in CI. In QEMU, the live system speaks, and every install case passes on both UEFI and BIOS: minimal, encrypted, offline, console speech, all optional stacks, and NVIDIA with CUDA. Orca, AT-SPI and Emacspeak pass their tests in the installed desktop.
+- **Not yet done:** testing by ear on real hardware, building DECtalk for AsTeR, and release v0.1.0 with a downloadable ISO. Until that release, build the ISO yourself, as the quickstart below does.
+- **Until v0.1.0, the stable `[blinux]` repository doesn't exist.** A self-built ISO installs the base system with no network, from its own cache, but choosing an optional stack in the installer fails, because those come from `[blinux]`. Install the base system, then get the stacks from `[blinux-testing]`, which every change to `main` publishes (see [Releases and package repositories](#releases-and-package-repositories)).
+
+The detailed state is in [docs/repo-state.md](docs/repo-state.md), and the remaining steps in [docs/next-steps.md](docs/next-steps.md).
+
+## Quickstart
+
+On an Arch Linux machine with about 30 gigabytes free and sudo, build the packages and the ISO. The first build takes hours, mostly compiling AUR packages:
+
+```sh
+sudo pacman -S --needed archiso devtools arch-install-scripts git rsync
+git clone https://github.com/OrghoN/Blinux.git
+cd Blinux
+make repo
+make iso
+```
+
+Find the USB stick's name with `lsblk`, then write the ISO to it. Everything on the stick is erased. Replace `sdX` with the stick's name:
+
+```sh
+lsblk -d -o NAME,SIZE,MODEL,TRAN
+sudo dd if="$(ls -t out/blinux-*.iso | head -n 1)" of=/dev/sdX bs=4M status=progress oflag=sync
+```
+
+Boot the computer from the stick and wait: after a beep, the speech entry starts by itself after 5 seconds, and you hear a welcome message. For Wi-Fi, connect with `iwctl`; Ethernet connects by itself, and the base system installs without any network. Then start the installer, answer its spoken questions, and type install when it reads back the summary:
+
+```sh
+blinux-install
+```
+
+Remove the stick and reboot. Orca speaks at the login screen. The sections below explain each step in more detail.
+
+## Who Blinux is for
+
+Blinux is opinionated: it's one blind developer's working setup, made installable. It suits you well if you:
+
+- **Are blind or visually impaired and want a system that talks from the very first boot,** with no sighted help needed to install it, including disk encryption and graphics drivers.
+- **Are comfortable on the command line.** The installer, the setup helpers, and most troubleshooting are text commands spoken by espeakup.
+- **Want Arch Linux:** a rolling release, current packages, the AUR through yay, and the Arch Wiki as documentation.
+- **Write code or read technical material,** especially in Emacs: Emacspeak and AsTeR are first-class here, not afterthoughts, and spoken LaTeX math works out of the box.
+- **Work in high energy physics or machine learning,** and want ROOT, Pythia8, FastJet, PyTorch and Jupyter one package away.
+- **Prefer GNOME with Orca** as the graphical desktop.
+
+It is not a good fit if you:
+
+- **Want a beginner's distribution, or one you never have to maintain.** Arch updates constantly, and an update can occasionally need manual attention. Fedora, Ubuntu, or a distribution focused on ease of use will ask less of you.
+- **Need long-term stability,** for example a machine that must keep working unchanged for years, or one run by an organisation with change control.
+- **Prefer another desktop or screen reader setup,** such as KDE with Orca, MATE, or the Fenrir console screen reader. Blinux is built and tested around GNOME, Orca, espeakup and Emacspeak only.
+- **Need PipeWire as the sound server.** Blinux deliberately keeps PulseAudio, and installing `pipewire-pulse` breaks its speech setup.
+- **Use a braille display as your main output.** liblouis comes with the documents stack, but braille displays aren't configured or tested.
+- **Need a voice other than eSpeak NG out of the box.** Other speech-dispatcher voices can be installed, but aren't set up or tested. DECtalk is only for AsTeR, and only if you're entitled to use it.
+- **Use a computer that isn't x86_64,** such as ARM or Apple Silicon. Only x86_64 is built.
+- **Want a ready-made download today.** Until v0.1.0 you build the ISO yourself, which needs an existing Arch Linux machine.
 
 ## What Blinux is
 
@@ -53,11 +110,19 @@ make repo
 make iso
 ```
 
-`make repo` runs `scripts/build-repo.sh`, which builds every Blinux package in a clean chroot and writes them to `repo/x86_64`. It doesn't sign them: `scripts/sign-repo.sh` does, as the key's owner, with `GPGKEY` set to the key's fingerprint. Installed systems only accept signed `[blinux]` packages. `make iso` runs `scripts/build-iso.sh`, which writes the ISO and its checksums to `out/`.
+`make repo` runs `scripts/build-repo.sh`, which builds every Blinux package in a clean chroot and writes them to `repo/x86_64`. Packages already built and unchanged are skipped, so later builds take minutes. `make iso` runs `scripts/build-iso.sh`, which writes the ISO and its checksums to `out/`. It doesn't check the local repository's signatures, so an unsigned repository is fine for building your own ISO.
+
+Installed systems only accept signed `[blinux]` packages, so a repository meant to be served to installed systems must be signed. `build-repo.sh` runs as root and doesn't sign: `scripts/sign-repo.sh` does, run as the key's owner after giving the repository back to yourself. `GPGKEY` is the full fingerprint of the exact key to sign with; `keys/README.md` explains the keys.
+
+```sh
+sudo chown -R "$USER" repo/x86_64
+export GPG_TTY=$(tty)
+GPGKEY=$(cut -d: -f1 keys/blinux-trusted) scripts/sign-repo.sh
+```
 
 ## Downloading a release
 
-The ISO is about 3.5 GiB, over GitHub's 2 GiB limit for one file, so it's hosted on Cloudflare R2. Each [GitHub release](https://github.com/OrghoN/Blinux/releases) links to its ISO, and carries the files that prove the download genuine: `sha256sums`, and the signatures `blinux-*.iso.sig` and `sha256sums.sig`. The ISO's link is in the release notes.
+There is no release yet: the first will be v0.1.0. From then on, the ISO is about 3.5 GiB, over GitHub's 2 GiB limit for one file, so it's hosted on Cloudflare R2. Each [GitHub release](https://github.com/OrghoN/Blinux/releases) links to its ISO, and carries the files that prove the download genuine: `sha256sums`, and the signatures `blinux-*.iso.sig` and `sha256sums.sig`. The ISO's link is in the release notes.
 
 Put the ISO and those three files in one folder, import the signing key once, then check both:
 
@@ -202,21 +267,23 @@ Then add `aster-math/ui/` to your Emacs `load-path`. With GCC 15 or newer, build
 
 ## Running the tests
 
-Tests come in six layers, and every one runs with the same command locally and in CI:
+Tests come in layers, and every one runs with the same command locally and in CI:
 
 ```sh
 make lint
 make unit
 make packages
+make test-harness
 make test-iso
 make test-a11y
 make ci
 ```
 
 - `make lint`: static checks. It checks the package lists, including that `pipewire-pulse` never appears and that NVIDIA and CUDA never land in the base stack. It also checks the configs, that every boot loader defaults to speech, and that the commands in this README are real.
-- `make unit`: about 100 bats tests of the installer and helpers, run without touching the system. Hardware detection is checked against recorded output from real machines.
-- `make packages`: builds the package repository, checks that every combination of drivers and stacks resolves, and installs each package into a fresh chroot to check that it works. Needs sudo.
-- `make test-iso`: boots the ISO in QEMU with KVM, records what it says, checks it with offline speech-to-text, and installs and boots every test case. Choose cases with `CASES="minimal encrypted"` and firmware with `FIRMWARE=uefi`.
+- `make unit`: about 140 bats tests of the installer, the helpers and the build and signing scripts, run without touching the system. Hardware detection is checked against recorded output from real machines.
+- `make packages`: builds the package repository, checks that every combination of drivers and stacks resolves (48 of them), checks the signatures if the repository is signed, and installs each package into a fresh chroot to check that it works. Needs sudo. `make packages-tests` runs only the checks, on the repository already built.
+- `make test-harness`: self-tests of the QEMU test harness, without an ISO or a virtual machine.
+- `make test-iso`: boots the ISO in QEMU with KVM, records what it says, checks it with offline speech-to-text, and installs and boots every test case. Choose cases with `CASES="minimal encrypted"` and firmware with `FIRMWARE=uefi`. It needs QEMU, OVMF, xorriso and the Python packages in `tests/integration/requirements.txt`. Until v0.1.0 publishes `[blinux]`, set `BLINUX_TEST_REPO=repo/x86_64` so the cases that install optional stacks use your local, signed repository.
 - `make test-a11y`: checks Orca, AT-SPI and Emacspeak inside the installed desktop.
 - `make ci`: what every pull request runs, lint and unit.
 
