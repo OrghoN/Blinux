@@ -87,7 +87,7 @@ backup_and_link() {
 setup_oh_my_zsh() {
     local omz="$HOME/.oh-my-zsh"
     if [[ ! -d "$omz" && -d "$OMZ_SYSTEM" ]]; then
-        cp -r "$OMZ_SYSTEM" "$omz"
+        cp -R "$OMZ_SYSTEM" "$omz"
         say "Set up oh-my-zsh in ~/.oh-my-zsh."
     fi
     if [[ -d "$P10K_SYSTEM" && -d "$omz" && ! -e "$omz/custom/themes/powerlevel10k" ]]; then

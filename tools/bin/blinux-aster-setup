@@ -43,7 +43,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 for pkg in dectalk emacspeak-dtk-server; do
     say "Building $pkg. This takes a few minutes."
-    cp -r "$recipes/$pkg" "$work/"
+    cp -R "$recipes/$pkg" "$work/"
     (cd "$work/$pkg" && runcmd makepkg --syncdeps --install --needed --noconfirm >>"$work/build.log" 2>&1) || {
         say "Building $pkg failed. The last lines of the log say:"
         tail -n 5 "$work/build.log"
