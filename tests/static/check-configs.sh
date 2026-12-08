@@ -107,6 +107,16 @@ done
 t="$(awk '/^timeout/ {print $2}' profile/efiboot/loader/loader.conf)"
 ((t <= 10)) || err "systemd-boot: the boot menu timeout should be short (is $t s)"
 
+# --- autostart entries and Python helpers
+if need desktop-file-validate; then
+    for f in config/etc/xdg/autostart/*.desktop; do
+        desktop-file-validate "$f" || err "$f is not a valid desktop entry"
+    done
+fi
+for f in config/usr/lib/blinux/*.py; do
+    python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f" || err "$f doesn't parse"
+done
+
 # --- Wayland stays on
 if grep -rqs 'WaylandEnable=false' config tools profile; then
     err "something sets WaylandEnable=false; Blinux is Wayland-only"

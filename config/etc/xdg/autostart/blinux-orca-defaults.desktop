@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Blinux Orca defaults
+Comment=Puts Emacs in Orca's sleep mode at the first login, so Orca doesn't talk over Emacspeak
+Exec=/usr/lib/blinux/orca-defaults.py
+OnlyShowIn=GNOME;
+NoDisplay=true

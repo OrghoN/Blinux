@@ -64,7 +64,8 @@ declare -A CHECK=(
         blinux-drivers --status'
     ["blinux-config"]='test -f /etc/dconf/db/local && test -f /etc/dconf/db/gdm &&
         visudo -cf /etc/sudoers.d/10-blinux-wheel &&
-        grep -q AudioOutputMethod /etc/speech-dispatcher/clients/00-blinux.conf'
+        grep -q AudioOutputMethod /etc/speech-dispatcher/clients/00-blinux.conf &&
+        test -x /usr/lib/blinux/orca-defaults.py && test -f /etc/xdg/autostart/blinux-orca-defaults.desktop'
     [emacspeak]='echo "load /opt/emacspeak/servers/native-espeak/tclespeak.so; exit" | tclsh &&
         espeak-ng --stdout "Blinux test" | wc -c | awk "{exit !(\$1 > 1000)}" &&
         emacs --batch -Q --eval "(progn (setq dtk-program \"espeak\")

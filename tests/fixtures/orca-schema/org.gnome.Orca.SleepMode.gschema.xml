@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The one Orca schema orca-defaults.py uses, as Orca 51 ships it, so the
+     unit test doesn't need Orca installed. -->
+<schemalist>
+  <schema id="org.gnome.Orca.SleepMode">
+    <key name="apps" type="as">
+      <default>@as []</default>
+      <summary>Applications that automatically use sleep mode</summary>
+    </key>
+  </schema>
+</schemalist>

@@ -120,3 +120,7 @@ def test_screen_reader_setting(desktop):
     # GNOME Tour can't be used with Orca, so it must not open at first login
     assert desktop.sh("gsettings get org.gnome.shell welcome-dialog-last-shown-version") == "'4294967295'"
     assert "gnome-tour" not in desktop.sh("pgrep -a gnome-tour || true")
+    # Orca sleeps in Emacs, so it doesn't talk over Emacspeak. Orca reads the
+    # list only from the user's own settings: orca-defaults.py copies it there.
+    assert "'emacs'" in desktop.sh("dconf read /org/gnome/orca/default/sleep-mode/apps")
+    assert desktop.sh("test -f ~/.local/state/blinux/orca-defaults && echo yes") == "yes"

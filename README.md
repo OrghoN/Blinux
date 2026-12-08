@@ -162,6 +162,8 @@ blinux-dotfiles --url https://github.com/OrghoN/.dotfiles
 
 Emacspeak starts with Emacs for every user. If your own `init.el` already loads `emacspeak-setup.el`, as `OrghoN/.dotfiles` does, it isn't loaded twice. To start Emacs without Emacspeak, set `BLINUX_NO_EMACSPEAK=1`.
 
+So that Orca doesn't talk over Emacspeak, Orca is in sleep mode in Emacs windows, including the frames `emacsclient` opens. Orca still speaks everywhere else, and comes back as soon as you leave Emacs. To hear Orca in Emacs for a while, press Ctrl+Alt+Shift+Q there; press it again to go back to sleep mode. To change the list of apps for good, open Orca's preferences (Orca+Space) and go to its Sleep Mode page. Emacs in a terminal is read by Orca as part of the terminal, so it isn't covered: start Emacs in its own window for Emacspeak.
+
 To use AsTeR, install the `blinux-aster` stack, then give it its voice. Software DECtalk is proprietary: its licence allows use and copying only with a licence from Fonix, so Blinux never builds or distributes it. If you're entitled to use it, this builds DECtalk and Emacspeak's DECtalk server on your own computer, following Raman's notes:
 
 ```sh

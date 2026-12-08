@@ -25,3 +25,11 @@ screenreader=['<Super><Alt>s']
 # with Orca, and it takes focus from the desktop. GNOME Shell opens the tour
 # while this is older than 40.beta; a huge version means "already shown".
 welcome-dialog-last-shown-version='4294967295'
+
+[org/gnome/orca/default/sleep-mode]
+# Apps Orca leaves alone, so it doesn't talk over their own speech: Emacs,
+# which Emacspeak voices. "emacs" covers emacsclient frames too: they belong
+# to the Emacs server. Orca reads this list only from each user's own
+# settings, so /usr/lib/blinux/orca-defaults.py copies it there at the first
+# login. Ctrl+Alt+Shift+Q still toggles sleep mode for the app in front.
+apps=['emacs']
