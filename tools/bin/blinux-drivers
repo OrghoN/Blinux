@@ -104,7 +104,7 @@ if ((PACKAGES)); then
     mapfile -t nvidia_all < <(graphics_packages nvidia-cuda)
     remove=()
     for pkg in "${nvidia_all[@]}"; do
-        if ! printf '%s\n' "${wanted[@]}" | grep -qxF "$pkg" && pacman -Qq "$pkg" >/dev/null 2>&1; then
+        if ! grep -qxF "$pkg" < <(printf '%s\n' "${wanted[@]}") && pacman -Qq "$pkg" >/dev/null 2>&1; then
             remove+=("$pkg")
         fi
     done

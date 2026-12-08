@@ -514,7 +514,7 @@ EOF
 # "required key missing from keyring". The keys come from archlinux-keyring,
 # which is on the medium. The new system's keyring is pacstrap -K's job.
 init_keyring() {
-    if [[ "$DRY_RUN" != 1 ]] && pacman-key --list-keys 2>/dev/null | grep -q '^pub'; then
+    if [[ "$DRY_RUN" != 1 ]] && grep -q '^pub' < <(pacman-key --list-keys 2>/dev/null); then
         return 0
     fi
     quiet pacman-key --init

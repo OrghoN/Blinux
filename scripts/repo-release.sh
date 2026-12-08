@@ -56,7 +56,7 @@ case "$cmd" in
         # Drop assets for package versions that are no longer in the database.
         mapfile -t keep < <(printf '%s\n' "${assets[@]}" | xargs -n1 basename)
         while read -r name; do
-            if ! printf '%s\n' "${keep[@]}" | grep -qxF "$name"; then
+            if ! grep -qxF "$name" < <(printf '%s\n' "${keep[@]}"); then
                 gh release delete-asset "$tag" "$name" --yes
             fi
         done < <(gh release view "$tag" --json assets --jq '.assets[].name')
