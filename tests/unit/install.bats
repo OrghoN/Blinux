@@ -246,6 +246,8 @@ load helpers
     [[ "$output" == *"write /mnt/etc/crypttab"* ]]
     [[ "$output" == *"cryptsetup close blinuxhome"* ]]
     [[ "$output" != *blinux-test-passphrase* ]]
+    # Or systemd unlocks it a second time, as "home", asking for a passphrase.
+    [[ "$output" == *"ln -sf /dev/null /etc/systemd/system-generators/systemd-gpt-auto-generator"* ]]
 }
 
 @test "replacing a partition deletes only it, and reuses its number" {
@@ -298,6 +300,9 @@ load helpers
     [[ "$output" == *"sgdisk -n1:0:+1G -t1:ef00 -c1:EFI -n2:0:+25G -t2:8304 -c2:blinux -n3:0:0 -t3:8302 -c3:blinux-home /dev/vda"* ]]
     [[ "$output" == *"mkfs.ext4 -F -L home /dev/vda3"* ]]
     [[ "$output" != *crypttab* ]]
+    [[ "$output" == *"systemd-gpt-auto-generator"* ]]
+    install_dry_run "$FIXTURES/install/minimal.json"
+    [[ "$output" != *"systemd-gpt-auto-generator"* ]]
     jq '.home = {mode: "new", root_size_gib: 25}' "$FIXTURES/install/bios.json" >"$BATS_TEST_TMPDIR/home-new-bios.json"
     install_dry_run "$BATS_TEST_TMPDIR/home-new-bios.json"
     [ "$status" -eq 0 ]

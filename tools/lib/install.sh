@@ -577,6 +577,13 @@ configure_system() {
             printf '%s\n' "${CRYPTTAB[@]}"
         } | write_file /etc/crypttab 0600
     fi
+    if [[ "$HOME_MODE" != same ]]; then
+        # systemd-gpt-auto-generator unlocks and mounts any partition of the
+        # GPT home type on its own, as "home", asking for a passphrase at
+        # boot even when crypttab has a key file: fstab and crypttab decide.
+        in_target mkdir -p /etc/systemd/system-generators
+        in_target ln -sf /dev/null /etc/systemd/system-generators/systemd-gpt-auto-generator
+    fi
     in_target ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime
     in_target hwclock --systohc
     in_target sed -i "s/^#\\(${locale//./\\.} \\)/\\1/" /etc/locale.gen
