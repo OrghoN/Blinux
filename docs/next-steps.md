@@ -4,7 +4,7 @@ A runbook: do the steps in order, top to bottom. Each one says what to run, how 
 
 Updated 2026-12-14. Steps 1 to 3 passed on 8 December on commit `2de3d9d`, and you have since tested that ISO by hand on real hardware. Not everything is perfect, but you're ready for a first release.
 
-**Where you are:** R2 is on, and Claude created the bucket and made it public (step 6), stored the settings GitHub needs that aren't credentials, and put in guardrails against Cloudflare charges. **Start at step 7a**, in the Cloudflare dashboard.
+**Where you are:** you made the R2 upload token (7a), but only its Access Key ID reached GitHub: `gh`'s prompt didn't take the Secret Access Key ([what happened](r2-secrets-failure.md)). **Start at step 7b**, which now avoids that prompt. Keep the token's page open if you still have it. If not, make a new token as in 7a: the secret is shown only once.
 
 **[Your steps to the first release](#your-steps-to-the-first-release)** are steps 7 to 10: Cloudflare tokens and a budget alert, a test upload, a green CI, then the tag and the release. Each needs you: a secret, sudo or an approval. Claude did what it could without those, and the section says what that was. **[Guardrails against Cloudflare charges](#guardrails-against-cloudflare-charges)** explains what keeps R2 inside its free tier.
 
@@ -22,7 +22,7 @@ source scripts/logged.sh
 
 `logged NAME command` runs the command as usual and also saves everything it prints, errors included, to `logs/NAME`. The log's first line has the time and the commit. Its last line is `# exit status: N`, where 0 means success. No last line means the command was interrupted. Rerunning a step overwrites its log.
 
-**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `110-` so far; don't reuse those numbers.
+**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `112-` so far; don't reuse those numbers.
 
 **One step at a time.** Wait for each step to end, with its `# exit status:` line, before starting the next, even when the next one looks unrelated. The QEMU tests refuse a second run at once, but the rule holds for everything.
 
@@ -43,8 +43,8 @@ Tick these off as you go.
 - [ ] 5. DECtalk for AsTeR (not needed for v0.1.0)
 - [x] 6. Create the R2 bucket (14 December: you turned R2 on, Claude created the bucket)
 - [ ] 7. Give GitHub its Cloudflare credentials
-  - [ ] 7a. Create the R2 upload token ← **next**
-  - [ ] 7b. Store its two keys
+  - [x] 7a. Create the R2 upload token (14 December)
+  - [ ] 7b. Store its two keys ← **next**: redo, the secret key didn't save
   - [x] 7c. The account ID, bucket and address (Claude, 14 December)
   - [ ] 7d. Create the guard's token, store it, run the guard
   - [ ] 7e. A budget alert at $1
@@ -296,16 +296,20 @@ Cloudflare rate-limits `r2.dev` addresses and recommends a custom domain for hea
 
 Keep the page open: it shows the **Access Key ID** and the **Secret Access Key** only once.
 
-**7b. Store the two keys** in the `release` environment. Each line asks you to paste one: the Access Key ID first, then the Secret Access Key.
+**7b. Store the two keys** in the `release` environment. On 14 December, `gh`'s own prompt for this took the Access Key ID but not the Secret Access Key, so `R2_SECRET_ACCESS_KEY` was never saved ([what happened](r2-secrets-failure.md)). These commands don't use that prompt. `read -rs` waits for you to paste, without showing anything, not even a prompt: paste, press Enter. The first line is for the Access Key ID, the second for the Secret Access Key. Each prints how many characters it got: **32** for the Access Key ID, **64** for the Secret Access Key. `0` means the paste didn't arrive: run that line again. Then `printf … | gh secret set` hands each key to GitHub. Both are set again, in case the first was wrong too.
 
 ```sh
-REPO=OrghoN/Blinux
-gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
-gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
-logged 07-secrets.log gh secret list --env release --repo "$REPO"
+read -rs R2_ACCESS_KEY_ID; echo "${#R2_ACCESS_KEY_ID} characters"
+read -rs R2_SECRET_ACCESS_KEY; echo "${#R2_SECRET_ACCESS_KEY} characters"
+printf %s "$R2_ACCESS_KEY_ID" | gh secret set R2_ACCESS_KEY_ID --env release --repo OrghoN/Blinux
+printf %s "$R2_SECRET_ACCESS_KEY" | gh secret set R2_SECRET_ACCESS_KEY --env release --repo OrghoN/Blinux
+unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+logged 07-secrets.log gh secret list --env release --repo OrghoN/Blinux
 ```
 
-**Pass if:** `07-secrets.log` lists `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, next to `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`.
+**If pasting into `read -rs` doesn't work either:** in the terminal, paste with Ctrl+Shift+V, or right-click and choose Paste. If nothing works, save the key in a file and send it from there, then delete the file: `gh secret set R2_SECRET_ACCESS_KEY --env release --repo OrghoN/Blinux < key.txt`, then `shred -u key.txt`.
+
+**Pass if:** the two `echo` lines said 32 and 64 characters, and `07-secrets.log` lists `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, next to `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`. The two keys' dates should be today's, from this run.
 
 **7c. The account ID, the bucket and the address. Done by Claude,** so nothing to do. `R2_ACCOUNT_ID` is in the list above, and `gh variable list --env release --repo OrghoN/Blinux` shows `R2_BUCKET` and `R2_PUBLIC_URL`.
 
@@ -316,11 +320,11 @@ logged 07-secrets.log gh secret list --env release --repo "$REPO"
 - **Account Resources:** Include, your account.
 - **TTL:** leave it empty, so it doesn't expire. If it expires, the guard fails every 15 minutes, and GitHub emails you about it.
 
-Then **Continue to summary**, **Create Token**, and keep the page open: the token is shown once. The first line below asks you to paste it into GitHub. `read -rs` then asks for it again, without showing it, for the test run here. The guard turns public access off only when usage is near the free tier, so this run only reports.
+Then **Continue to summary**, **Create Token**, and keep the page open: the token is shown once. As in 7b, `read -rs` waits for you to paste it, without showing anything, then prints its length: about 40 characters, maybe more, but not `0`. The same pasted value goes to GitHub and to the test run here. The guard turns public access off only when usage is near the free tier, so this run only reports.
 
 ```sh
-gh secret set CLOUDFLARE_API_TOKEN --env r2-guard --repo OrghoN/Blinux
-read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN
+read -rs CLOUDFLARE_API_TOKEN; echo "${#CLOUDFLARE_API_TOKEN} characters"; export CLOUDFLARE_API_TOKEN
+printf %s "$CLOUDFLARE_API_TOKEN" | gh secret set CLOUDFLARE_API_TOKEN --env r2-guard --repo OrghoN/Blinux
 export R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso
 logged 07-guard.log scripts/r2-guard.sh
 unset CLOUDFLARE_API_TOKEN
@@ -334,8 +338,8 @@ Wait about 15 seconds after `gh workflow run` before the line after it.
 
 **If it fails:**
 
-- **`couldn't read the R2 analytics`, or `couldn't reach`:** the token, or its permissions. Check the two rows in 7d. If you made a new token, set it again with the `gh secret set` line.
-- **`07-guard.log` passes, but the run on GitHub says "isn't watching":** the secret went somewhere else. Run the `gh secret set` line again, exactly as written.
+- **`couldn't read the R2 analytics`, or `couldn't reach`:** the token, or its permissions. Check the two rows in 7d. If you made a new token, run 7d's first two lines again.
+- **`07-guard.log` passes, but the run on GitHub says "isn't watching":** the secret went somewhere else. Run 7d's first two lines again, exactly as written.
 
 **7e. A budget alert at $1.** Your account already has Cloudflare's default budget alert, at $10, $20, $50 and $100, and one you made at $10. This one emails you once usage charges reach $1, the smallest amount Cloudflare allows, so you hear about any charge long before it matters. It sends to your Cloudflare sign-in address.
 
@@ -353,11 +357,11 @@ logged 07-alerts.log cf alerting policies list
 
 **Goal:** catch a wrong key or a private bucket now, not at the end of a release run of about two hours.
 
-It needs the AWS command-line tool, which speaks R2's protocol (sudo). Then `read -rs` asks for each value without showing or saving it: paste the Access Key ID, press Enter, then the Secret Access Key, then Enter. The third line reads the bucket's address from GitHub, where Claude stored it.
+It needs the AWS command-line tool, which speaks R2's protocol (sudo). Then `read -rs` asks for each value without showing or saving it: paste the Access Key ID, press Enter, then the Secret Access Key, then Enter. As in 7b, they should be 32 and 64 characters. The third line reads the bucket's address from GitHub, where Claude stored it.
 
 ```sh
 sudo pacman -S --needed aws-cli-v2
-read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
+read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY; echo "${#R2_ACCESS_KEY_ID} and ${#R2_SECRET_ACCESS_KEY} characters"
 R2_PUBLIC_URL=$(gh variable get R2_PUBLIC_URL --env release --repo OrghoN/Blinux)
 export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso R2_PUBLIC_URL
 mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig

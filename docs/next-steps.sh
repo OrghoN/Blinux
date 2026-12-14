@@ -55,7 +55,7 @@ systemctl reboot --boot-loader-entry=auto-windows
 logged 05-install-aster.log sudo pacman -S blinux-aster
 logged 05-aster-setup.log blinux-aster-setup
 
-# ======== YOUR STEPS TO THE FIRST RELEASE (7 to 10). Start at 7a. ========
+# ======== YOUR STEPS TO THE FIRST RELEASE (7 to 10). Start at 7b. ========
 
 # ---- 6. Done 14 Dec (bucket created and public). If cf says you aren't signed in:
 cf auth login --no-device
@@ -65,16 +65,18 @@ export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
 logged 06-public.log cf r2 buckets domains managed get blinux-iso
 
 # ---- 7a. In the dashboard: R2, Manage API tokens, Create Account API token: Object Read & Write, only blinux-iso
-# ---- 7b. Store the keys (each line asks you to paste one: Access Key ID, then Secret Access Key)
-REPO=OrghoN/Blinux
-gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
-gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
-logged 07-secrets.log gh secret list --env release --repo "$REPO"
+# ---- 7b. Store the keys. read -rs: paste silently, Enter. Expect 32, then 64 characters (0 = paste failed, redo that line)
+read -rs R2_ACCESS_KEY_ID; echo "${#R2_ACCESS_KEY_ID} characters"
+read -rs R2_SECRET_ACCESS_KEY; echo "${#R2_SECRET_ACCESS_KEY} characters"
+printf %s "$R2_ACCESS_KEY_ID" | gh secret set R2_ACCESS_KEY_ID --env release --repo OrghoN/Blinux
+printf %s "$R2_SECRET_ACCESS_KEY" | gh secret set R2_SECRET_ACCESS_KEY --env release --repo OrghoN/Blinux
+unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+logged 07-secrets.log gh secret list --env release --repo OrghoN/Blinux
 # ---- 7c. Done by Claude (account ID, bucket, address)
 # ---- 7d. In the dashboard: Profile, API Tokens, Create Custom Token: Account Analytics Read + Workers R2 Storage Edit
-# ----     First line: paste it into GitHub. read -rs: paste it again, for the local run. Wait 15 s after gh workflow run
-gh secret set CLOUDFLARE_API_TOKEN --env r2-guard --repo OrghoN/Blinux
-read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN
+# ----     read -rs: paste silently, Enter (expect about 40 characters, not 0). Wait 15 s after gh workflow run
+read -rs CLOUDFLARE_API_TOKEN; echo "${#CLOUDFLARE_API_TOKEN} characters"; export CLOUDFLARE_API_TOKEN
+printf %s "$CLOUDFLARE_API_TOKEN" | gh secret set CLOUDFLARE_API_TOKEN --env r2-guard --repo OrghoN/Blinux
 export R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso
 logged 07-guard.log scripts/r2-guard.sh
 unset CLOUDFLARE_API_TOKEN
@@ -87,7 +89,7 @@ logged 07-alerts.log cf alerting policies list
 
 # ---- 8. Try an upload (sudo; read -rs asks for each key without showing it: Access Key ID, then Secret Access Key)
 sudo pacman -S --needed aws-cli-v2
-read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
+read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY; echo "${#R2_ACCESS_KEY_ID} and ${#R2_SECRET_ACCESS_KEY} characters"
 R2_PUBLIC_URL=$(gh variable get R2_PUBLIC_URL --env release --repo OrghoN/Blinux)
 export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso R2_PUBLIC_URL
 mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig
