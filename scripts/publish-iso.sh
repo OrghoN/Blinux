@@ -10,8 +10,14 @@
 # they don't depend on the bucket being honest.
 #
 # Uploads OUT_DIR/blinux-*.iso and its .sig to releases/TAG/ in the bucket,
-# checks the public copy's size, then deletes all but the newest KEEP
-# releases (default 2), so the bucket stays inside the free 10 GB.
+# and checks the public copy's size. Before uploading, it deletes all but the
+# newest KEEP-1 other releases (KEEP defaults to 2), so the bucket never holds
+# more than KEEP at once, not even during the upload.
+#
+# Guardrail against charges: R2 bills storage past 10 GB-month, averaged from
+# each day's peak. If the bucket would hold more than R2_MAX_BYTES (default
+# 9000000000, 9 GB) after the upload, it stops before deleting or uploading
+# anything. Raising the cap can cost money.
 #
 # Needs, from the release environment:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY  (secrets)
@@ -24,6 +30,11 @@ set -euo pipefail
 tag="${1:?usage: scripts/publish-iso.sh TAG [OUT_DIR]}"
 out="${2:-out}"
 keep="${KEEP:-2}"
+max="${R2_MAX_BYTES:-9000000000}"
+[[ "$keep" =~ ^[1-9][0-9]*$ ]] || {
+    echo "error: KEEP must be 1 or more, not '$keep'" >&2
+    exit 1
+}
 for v in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_PUBLIC_URL; do
     [[ -n "${!v:-}" ]] || {
         echo "error: $v is not set (see docs/next-steps.md: Your steps to the first release)" >&2
@@ -53,6 +64,48 @@ export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALI
 s3() { aws s3 --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" "$@"; }
 
 prefix="releases/$tag"
+
+# One listing of the whole bucket: "date time size key" per object.
+# aws exits 1 for an empty bucket; anything else is an error, and a listing
+# that failed would undercount the bucket against the cap.
+rc=0
+listing=$(s3 ls --recursive "s3://$R2_BUCKET/") || rc=$?
+if ((rc != 0)) && { ((rc != 1)) || [[ -n "$listing" ]]; }; then
+    echo "error: couldn't list the bucket (aws exited $rc): check the R2 keys" >&2
+    exit 1
+fi
+
+# The other releases, oldest first by version order of their tags. Keep the
+# newest KEEP-1 of them; this upload is the KEEP-th.
+mapfile -t others < <(awk '{print $4}' <<<"$listing" | awk -F/ -v t="$tag" '$1 == "releases" && NF > 2 && $2 != t {print $2}' |
+    sort -uV)
+old=()
+if ((${#others[@]} > keep - 1)); then
+    old=("${others[@]:0:${#others[@]}-keep+1}")
+fi
+
+# What the bucket will hold afterwards: everything not deleted and not
+# replaced by this upload, plus the ISO and its signature.
+new=$(($(stat -c %s "$iso") + $(stat -c %s "$iso.sig")))
+kept=$(awk -v t="$tag" -v drop=" ${old[*]} " '{
+        split($4, p, "/")
+        if (p[1] == "releases" && (p[2] == t || index(drop, " " p[2] " "))) next
+        n += $3
+    } END {print n + 0}' <<<"$listing")
+total=$((kept + new))
+echo "The bucket will hold $((total / 1000000)) MB of its $((max / 1000000)) MB cap"
+((total <= max)) || {
+    echo "error: the bucket would hold $total bytes, over R2_MAX_BYTES=$max." >&2
+    echo "R2 charges for storage past 10 GB. Nothing was deleted or uploaded." >&2
+    echo "Keep fewer releases (KEEP=1), make the ISO smaller, or delete other files from the bucket." >&2
+    exit 1
+}
+
+for t in "${old[@]}"; do
+    echo "Deleting the old release $t from the bucket"
+    s3 rm --recursive "s3://$R2_BUCKET/releases/$t/"
+done
+
 s3 cp --no-progress "$iso" "s3://$R2_BUCKET/$prefix/$name"
 s3 cp --no-progress "$iso.sig" "s3://$R2_BUCKET/$prefix/$name.sig"
 
@@ -61,16 +114,8 @@ want=$(stat -c %s "$iso")
 got=$(curl -fsSIL "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" {n = $2} END {print n}')
 [[ "$got" == "$want" ]] || {
     echo "error: $url serves ${got:-nothing}, not $want bytes: is the bucket's public access on?" >&2
+    echo "The r2-guard workflow turns it off when R2's free tier is close to running out." >&2
     exit 1
 }
-
-# Keep the newest $keep releases, by version order of their tags.
-mapfile -t old < <(s3 ls "s3://$R2_BUCKET/releases/" | awk '$1 == "PRE" {sub(/\/$/, "", $2); print $2}' |
-    sort -V | head -n "-$keep")
-for t in "${old[@]}"; do
-    [[ "$t" == "$tag" ]] && continue
-    echo "Deleting the old release $t from the bucket"
-    s3 rm --recursive "s3://$R2_BUCKET/releases/$t/"
-done
 
 echo "$url"

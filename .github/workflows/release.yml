@@ -74,11 +74,12 @@ jobs:
         run: scripts/ci/arch-run.sh "archiso" scripts/build-iso.sh
       - name: Check the size against R2's free storage
         run: |
-          # The bucket keeps two releases (scripts/publish-iso.sh), and R2's
-          # free tier is 10 GB: each ISO must stay under 4.5 GiB.
+          # The bucket keeps two releases, and publish-iso.sh refuses to fill
+          # it past 9 GB (R2_MAX_BYTES), under R2's free 10 GB: each ISO must
+          # stay under 4.5 GB. Checked here, before two hours of tests.
           size=$(stat -c %s out/blinux-*.iso)
-          if (( size > 4831838208 )); then
-            echo "The ISO is $((size / 1048576)) MiB: two of them don't fit in R2's free 10 GB."
+          if (( size > 4500000000 )); then
+            echo "The ISO is $((size / 1000000)) MB: two of them don't fit in R2's free 10 GB."
             echo "Trim the base stack, or keep one release (KEEP=1 in the publish job)."
             exit 1
           fi

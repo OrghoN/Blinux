@@ -1,0 +1,37 @@
+# Guardrail against Cloudflare charges: every 15 minutes, check R2's use
+# against its free tier, and turn the ISO bucket's public access off before
+# reads or writes would cost money. See scripts/r2-guard.sh. A failed run
+# means it acted, or can't see: GitHub emails you either way.
+#
+# GitHub pauses scheduled workflows after 60 days without a commit to a
+# public repository. It emails before it does; re-enable it in the Actions
+# tab, or push anything.
+name: r2-guard
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r2-guard
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Holds CLOUDFLARE_API_TOKEN, only for main, with no approval step, so the
+    # schedule can run unattended.
+    environment: r2-guard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check R2's use against the free tier
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+        run: scripts/r2-guard.sh
