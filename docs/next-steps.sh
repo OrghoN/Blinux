@@ -55,42 +55,50 @@ systemctl reboot --boot-loader-entry=auto-windows
 logged 05-install-aster.log sudo pacman -S blinux-aster
 logged 05-aster-setup.log blinux-aster-setup
 
-# ======== YOUR STEPS TO THE FIRST RELEASE (6 to 10). Start here. ========
+# ======== YOUR STEPS TO THE FIRST RELEASE (7 to 10). Start at 7a. ========
 
-# ---- 6a. In the dashboard (dash.cloudflare.com): R2 Object Storage, subscribe to R2 (needs a card; free up to 10 GB)
-# ---- 6a. Turn R2 on in the dashboard first (needs your card). Not done yet.
-# ---- 6b. Sign cf in (opens Firefox; done 14 Dec, redo only when it expires)
+# ---- 6. Done 14 Dec (bucket created and public). If cf says you aren't signed in:
 cf auth login --no-device
 logged 06-whoami.log cf auth whoami
-# ---- 6c. Create the public bucket (check the account name printed by the first line)
-cf accounts list | jq -r '(if type == "array" then . else .result end)[] | "\(.id)  \(.name)"'
-export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '(if type == "array" then . else .result end)[0].id')
-logged 06-bucket.log cf r2 buckets create --name blinux-iso
-logged 06-public.log cf r2 buckets domains managed replace blinux-iso --enabled --force
-R2_PUBLIC_URL="https://$(cf r2 buckets domains managed get blinux-iso | jq -r '.domain // .result.domain')"
-echo "$R2_PUBLIC_URL"
+# ---- 6. To check the bucket's public access ("enabled": false means the guard turned it off)
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+logged 06-public.log cf r2 buckets domains managed get blinux-iso
 
 # ---- 7a. In the dashboard: R2, Manage API tokens, Create Account API token: Object Read & Write, only blinux-iso
 # ---- 7b. Store the keys (each line asks you to paste one: Access Key ID, then Secret Access Key)
 REPO=OrghoN/Blinux
 gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
 gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
-# ---- 7c. Store the account ID, bucket and address (same terminal as 6c)
-gh secret set R2_ACCOUNT_ID --env release --repo "$REPO" --body "$CLOUDFLARE_ACCOUNT_ID"
-gh variable set R2_BUCKET --env release --repo "$REPO" --body blinux-iso
-gh variable set R2_PUBLIC_URL --env release --repo "$REPO" --body "$R2_PUBLIC_URL"
 logged 07-secrets.log gh secret list --env release --repo "$REPO"
-logged 07-variables.log gh variable list --env release --repo "$REPO"
+# ---- 7c. Done by Claude (account ID, bucket, address)
+# ---- 7d. In the dashboard: Profile, API Tokens, Create Custom Token: Account Analytics Read + Workers R2 Storage Edit
+# ----     First line: paste it into GitHub. read -rs: paste it again, for the local run. Wait 15 s after gh workflow run
+gh secret set CLOUDFLARE_API_TOKEN --env r2-guard --repo OrghoN/Blinux
+read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN
+export R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso
+logged 07-guard.log scripts/r2-guard.sh
+unset CLOUDFLARE_API_TOKEN
+gh workflow run r2-guard.yml
+logged 07-guard-run.log gh run watch "$(gh run list --workflow r2-guard.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+# ---- 7e. A budget alert at $1 (emails your Cloudflare address)
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+cf alerting policies create --name "Any spend at all" --description "Emails at the first dollar of usage charges" --alert-type billing_budget_alert --filters-total-spend-dollars 1 --mechanisms-email "$(cf auth whoami | jq -c '[{id: .email}]')"
+logged 07-alerts.log cf alerting policies list
 
 # ---- 8. Try an upload (sudo; read -rs asks for each key without showing it: Access Key ID, then Secret Access Key)
 sudo pacman -S --needed aws-cli-v2
 read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
-export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" R2_BUCKET=blinux-iso R2_PUBLIC_URL
+R2_PUBLIC_URL=$(gh variable get R2_PUBLIC_URL --env release --repo OrghoN/Blinux)
+export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso R2_PUBLIC_URL
 mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig
 KEEP=100 logged 08-upload-test.log scripts/publish-iso.sh upload-test /tmp/r2-test
 AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=auto \
   aws s3 rm --recursive "s3://blinux-iso/releases/upload-test/" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
 unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+
+# ---- If the guard turned downloads off, and you've read "Guardrails against Cloudflare charges": turn them back on
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+cf r2 buckets domains managed replace blinux-iso --enabled --force
 
 # ---- 9a. Run nightly now with the fix (about an hour; wait 15 seconds after the first line)
 gh workflow run nightly.yml

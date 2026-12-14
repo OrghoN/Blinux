@@ -4,9 +4,9 @@ A runbook: do the steps in order, top to bottom. Each one says what to run, how 
 
 Updated 2026-12-14. Steps 1 to 3 passed on 8 December on commit `2de3d9d`, and you have since tested that ISO by hand on real hardware. Not everything is perfect, but you're ready for a first release.
 
-**Where you are:** `cf` is signed in (step 6b, done on 14 December). R2 isn't turned on yet, so **start at step 6a**, in the dashboard, then 6c.
+**Where you are:** R2 is on, and Claude created the bucket and made it public (step 6), stored the settings GitHub needs that aren't credentials, and put in guardrails against Cloudflare charges. **Start at step 7a**, in the Cloudflare dashboard.
 
-**[Your steps to the first release](#your-steps-to-the-first-release)** are steps 6 to 10: the Cloudflare bucket, its keys in GitHub, a test upload, a green CI, then the tag and the release. Each needs you: a browser sign-in, a payment card, a secret, sudo or an approval. Claude did what it could without those, and the section says what that was, including a fix for the nightly run, which had failed every night since 9 December.
+**[Your steps to the first release](#your-steps-to-the-first-release)** are steps 7 to 10: Cloudflare tokens and a budget alert, a test upload, a green CI, then the tag and the release. Each needs you: a secret, sudo or an approval. Claude did what it could without those, and the section says what that was. **[Guardrails against Cloudflare charges](#guardrails-against-cloudflare-charges)** explains what keeps R2 inside its free tier.
 
 Steps 1 to 5 stay below for the next time packages change. Older logs are in the dated folders under `logs/`.
 
@@ -22,7 +22,7 @@ source scripts/logged.sh
 
 `logged NAME command` runs the command as usual and also saves everything it prints, errors included, to `logs/NAME`. The log's first line has the time and the commit. Its last line is `# exit status: N`, where 0 means success. No last line means the command was interrupted. Rerunning a step overwrites its log.
 
-**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `92-` so far; don't reuse those numbers.
+**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `110-` so far; don't reuse those numbers.
 
 **One step at a time.** Wait for each step to end, with its `# exit status:` line, before starting the next, even when the next one looks unrelated. The QEMU tests refuse a second run at once, but the rule holds for everything.
 
@@ -41,11 +41,13 @@ Tick these off as you go.
 - [x] Done, 8 December: steps 1 to 3 on commit `2de3d9d` (the package smoke tests were cut short; `release.yml` runs them again)
 - [x] Done: step 4, your hand testing on real hardware
 - [ ] 5. DECtalk for AsTeR (not needed for v0.1.0)
-- [ ] 6. Create the R2 bucket
-  - [ ] 6a. Turn R2 on in the dashboard ← **next**
-  - [x] 6b. Sign `cf` in (14 December)
-  - [ ] 6c. Create the bucket and make it public
-- [ ] 7. Give GitHub its R2 credentials
+- [x] 6. Create the R2 bucket (14 December: you turned R2 on, Claude created the bucket)
+- [ ] 7. Give GitHub its Cloudflare credentials
+  - [ ] 7a. Create the R2 upload token ← **next**
+  - [ ] 7b. Store its two keys
+  - [x] 7c. The account ID, bucket and address (Claude, 14 December)
+  - [ ] 7d. Create the guard's token, store it, run the guard
+  - [ ] 7e. A budget alert at $1
 - [ ] 8. Try an upload
 - [ ] 9. Check nightly, then protect `main`
 - [ ] 10. Tag and release v0.1.0
@@ -247,10 +249,12 @@ Commands that handle secrets are deliberately not logged. Where a value is secre
 ### What Claude did on 14 December
 
 - **Checked the Cloudflare setup that was already there.** `scripts/publish-iso.sh` and `release.yml` upload the signed ISO to R2, check the public copy's size, keep the two newest releases, and create a draft GitHub release with the checksums, the signatures and the ISO's link. None of it has talked to a real bucket yet: step 8 is the first time.
-- **`publish-iso.sh` now asks the AWS command-line tool to send checksum headers only when an upload needs them.** Newer versions add them to every upload, and Cloudflare's R2 docs ask S3 tools not to. Its 5 unit tests pass (`logs/86-unit-publish-iso.log`).
+- **`publish-iso.sh` now asks the AWS command-line tool to send checksum headers only when an upload needs them.** Newer versions add them to every upload, and Cloudflare's R2 docs ask S3 tools not to. Its 5 unit tests passed then (`logs/86-unit-publish-iso.log`).
 - **Fixed the nightly run, which had failed every night since 9 December.** Its `all-stacks` and `nvidia-cuda` installs fetched `blinux.db` from the stable `repo` release, which doesn't exist until you release, so they got a 404. Nightly now signs its packages with the testing subkey and serves them to the VMs, as `release.yml` already does. This matters after the release too: otherwise nightly would test the stable packages instead of the ones it just built. The fix runs at the next nightly, or step 9 starts one now.
-- **Couldn't create the bucket.** `cf`, the Cloudflare command-line tool, wasn't signed in on this machine, and signing in needs your browser.
-- **Later that day, after you signed `cf` in:** made Firefox your default browser (it was GNOME Web), so `cf auth login` opens its link there. `cf auth whoami` shows a valid token and one account. Listing buckets fails with `[10042] Please enable R2 through the Cloudflare Dashboard` (`logs/90-r2-buckets-list.log`), so R2 isn't turned on yet: that's step 6a, and it needs your card.
+- **Made Firefox your default browser** (it was GNOME Web), so `cf auth login` opens its link there.
+- **After you turned R2 on, created the bucket (step 6).** `blinux-iso`, Standard storage, with its public address on: `https://pub-d6e8acd5feb14fef94c9df249acc22f3.r2.dev` (`logs/95-bucket.log`, `logs/96-public.log`). The account's only subscription is R2, at $0 a month, so no other Cloudflare product can bill you.
+- **Stored the settings GitHub needs that aren't credentials (step 7c).** The account ID as a secret, and the bucket name and public address as variables, in the `release` environment (`logs/103-secrets-release.log`, `logs/104-variables-release.log`).
+- **Put in guardrails against Cloudflare charges.** They're described in [Guardrails against Cloudflare charges](#guardrails-against-cloudflare-charges), below step 8. Two of them need you, in steps 7d and 7e.
 
 **Not blocking the release:** step 5, DECtalk for AsTeR, can wait for v0.1.1. Your `01-packages-tests.log` from 8 December stopped partway through the smoke tests, but `release.yml` runs every package test again before it signs anything, so a failure there stops the release.
 
@@ -258,46 +262,33 @@ Commands that handle secrets are deliberately not logged. Where a value is secre
 
 ## 6. Create the R2 bucket
 
-**Goal:** a public Cloudflare R2 bucket, `blinux-iso`, for the release ISOs.
+**Done on 14 December.** You turned R2 on and signed `cf` in. Claude created `blinux-iso` and made it public. Nothing to do here.
 
-**6a. Turn R2 on (dashboard, once). Not done yet: this is next.** Sign in at <https://dash.cloudflare.com>, open **R2 Object Storage**, and subscribe to R2. It asks for a payment card even on the free plan, so Claude can't do this part. Up to 10 GB of storage, nothing is charged, and downloads are always free.
-
-**6b. Sign `cf` in. Done on 14 December;** redo it only if a `cf` command later says you aren't signed in, because the sign-in expires after a few hours. It opens Firefox. Click Allow, and keep the command in the foreground until it prints `Successfully logged in`: your first try was backgrounded and timed out. If the browser can't reach it, drop `--no-device` to get a link and a code to enter in any browser instead.
+**If a `cf` command later says you aren't signed in,** sign in again. The sign-in expires after a few hours. Keep the command in the foreground until it prints `Successfully logged in`:
 
 ```sh
 cf auth login --no-device
 logged 06-whoami.log cf auth whoami
 ```
 
-**6c. Create the bucket and make it public.** The first line finds your account ID. If you have more than one Cloudflare account, it picks the first: check that the name it prints is yours.
+**To check the bucket:**
 
 ```sh
-cf accounts list | jq -r '(if type == "array" then . else .result end)[] | "\(.id)  \(.name)"'
-export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '(if type == "array" then . else .result end)[0].id')
-logged 06-bucket.log cf r2 buckets create --name blinux-iso
-logged 06-public.log cf r2 buckets domains managed replace blinux-iso --enabled --force
-R2_PUBLIC_URL="https://$(cf r2 buckets domains managed get blinux-iso | jq -r '.domain // .result.domain')"
-echo "$R2_PUBLIC_URL"
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+logged 06-public.log cf r2 buckets domains managed get blinux-iso
 ```
 
-**Pass if:** the last line prints an address like `https://pub-0123abcd.r2.dev`, with no `null` in it, and `06-public.log` shows `"enabled": true`.
+**Pass if:** `06-public.log` shows `"enabled": true` and the `pub-d6e8….r2.dev` domain. `"enabled": false` means the guard turned public access off: see [the guardrails](#guardrails-against-cloudflare-charges).
 
-**If it fails:**
-
-- **An error mentioning a subscription or R2 not being enabled** (`[10042] Please enable R2 through the Cloudflare Dashboard`): do 6a. It can take a minute after subscribing to start working.
-- **An error about signing in or an expired token:** redo 6b.
-- **`null` in the address:** run `cf r2 buckets domains managed get blinux-iso` and copy the `domain` it shows into `R2_PUBLIC_URL="https://<domain>"` by hand.
-- **The bucket already exists:** fine, carry on.
-
-Cloudflare rate-limits `r2.dev` addresses and recommends a custom domain for heavy use. That's fine for a first release. If you later put a domain on Cloudflare, connect it to the bucket under **Custom Domains** and change `R2_PUBLIC_URL` in step 7c. Nothing else changes.
+Cloudflare rate-limits `r2.dev` addresses and recommends a custom domain for heavy use. That's fine for a first release. If you later put a domain on Cloudflare, connect it to the bucket under **Custom Domains**, and change `R2_PUBLIC_URL` in the `release` environment. Nothing else changes.
 
 ---
 
-## 7. Give GitHub its R2 credentials
+## 7. Give GitHub its Cloudflare credentials
 
-**Goal:** the `release` environment can upload to the bucket, and only to it.
+**Goal:** the `release` environment can upload to the bucket, and only to it, and the guard can watch the account.
 
-**7a. Create an R2 API token** (dashboard; it's a credential, so Claude doesn't make it). In **R2 Object Storage**, open **Manage API tokens**, then **Create Account API token**. Choose:
+**7a. Create the R2 upload token** (dashboard; it's a credential, so Claude doesn't make it). Sign in at <https://dash.cloudflare.com>. In **R2 Object Storage**, open **Manage API tokens**, then **Create Account API token**. Choose:
 
 - **Permissions:** Object Read & Write.
 - **Specify bucket(s):** apply to specific buckets only: `blinux-iso`.
@@ -311,19 +302,50 @@ Keep the page open: it shows the **Access Key ID** and the **Secret Access Key**
 REPO=OrghoN/Blinux
 gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
 gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
+logged 07-secrets.log gh secret list --env release --repo "$REPO"
 ```
 
-**7c. Store the account ID, the bucket and the address.** In the same terminal as 6c, which set `CLOUDFLARE_ACCOUNT_ID` and `R2_PUBLIC_URL`:
+**Pass if:** `07-secrets.log` lists `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, next to `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`.
+
+**7c. The account ID, the bucket and the address. Done by Claude,** so nothing to do. `R2_ACCOUNT_ID` is in the list above, and `gh variable list --env release --repo OrghoN/Blinux` shows `R2_BUCKET` and `R2_PUBLIC_URL`.
+
+**7d. Create the guard's token, store it, and run the guard once.** This is the token the `r2-guard` workflow uses to read R2's use and turn public access off ([what it does](#guardrails-against-cloudflare-charges)). In the dashboard, click the person icon at the top right, then **Profile**, **API Tokens**, **Create Token**, and **Create Custom Token** at the bottom. Choose:
+
+- **Token name:** `blinux r2-guard`.
+- **Permissions,** two rows: **Account**, **Account Analytics**, **Read**; then **Account**, **Workers R2 Storage**, **Edit**.
+- **Account Resources:** Include, your account.
+- **TTL:** leave it empty, so it doesn't expire. If it expires, the guard fails every 15 minutes, and GitHub emails you about it.
+
+Then **Continue to summary**, **Create Token**, and keep the page open: the token is shown once. The first line below asks you to paste it into GitHub. `read -rs` then asks for it again, without showing it, for the test run here. The guard turns public access off only when usage is near the free tier, so this run only reports.
 
 ```sh
-gh secret set R2_ACCOUNT_ID --env release --repo "$REPO" --body "$CLOUDFLARE_ACCOUNT_ID"
-gh variable set R2_BUCKET --env release --repo "$REPO" --body blinux-iso
-gh variable set R2_PUBLIC_URL --env release --repo "$REPO" --body "$R2_PUBLIC_URL"
-logged 07-secrets.log gh secret list --env release --repo "$REPO"
-logged 07-variables.log gh variable list --env release --repo "$REPO"
+gh secret set CLOUDFLARE_API_TOKEN --env r2-guard --repo OrghoN/Blinux
+read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN
+export R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso
+logged 07-guard.log scripts/r2-guard.sh
+unset CLOUDFLARE_API_TOKEN
+gh workflow run r2-guard.yml
+logged 07-guard-run.log gh run watch "$(gh run list --workflow r2-guard.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 ```
 
-**Pass if:** `07-secrets.log` lists `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, next to `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`. `07-variables.log` lists `R2_BUCKET` and `R2_PUBLIC_URL`, and the address has no `/` at the end.
+Wait about 15 seconds after `gh workflow run` before the line after it.
+
+**Pass if:** `07-guard.log` shows three lines of use (Class A, Class B, storage), all far under their guards, and ends with `# exit status: 0`. `07-guard-run.log` ends with `# exit status: 0` too, and the run's page shows no "isn't watching" warning.
+
+**If it fails:**
+
+- **`couldn't read the R2 analytics`, or `couldn't reach`:** the token, or its permissions. Check the two rows in 7d. If you made a new token, set it again with the `gh secret set` line.
+- **`07-guard.log` passes, but the run on GitHub says "isn't watching":** the secret went somewhere else. Run the `gh secret set` line again, exactly as written.
+
+**7e. A budget alert at $1.** Your account already has Cloudflare's default budget alert, at $10, $20, $50 and $100, and one you made at $10. This one emails you once usage charges reach $1, the smallest amount Cloudflare allows, so you hear about any charge long before it matters. It sends to your Cloudflare sign-in address.
+
+```sh
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+cf alerting policies create --name "Any spend at all" --description "Emails at the first dollar of usage charges" --alert-type billing_budget_alert --filters-total-spend-dollars 1 --mechanisms-email "$(cf auth whoami | jq -c '[{id: .email}]')"
+logged 07-alerts.log cf alerting policies list
+```
+
+**Pass if:** `07-alerts.log` lists `Any spend at all`, with `"1"` under `total_spend_dollars`.
 
 ---
 
@@ -331,12 +353,13 @@ logged 07-variables.log gh variable list --env release --repo "$REPO"
 
 **Goal:** catch a wrong key or a private bucket now, not at the end of a release run of about two hours.
 
-It needs the AWS command-line tool, which speaks R2's protocol (sudo). Then `read -rs` asks for each value without showing or saving it: paste the Access Key ID, press Enter, then the Secret Access Key, then Enter. The rest uses the values from steps 6 and 7.
+It needs the AWS command-line tool, which speaks R2's protocol (sudo). Then `read -rs` asks for each value without showing or saving it: paste the Access Key ID, press Enter, then the Secret Access Key, then Enter. The third line reads the bucket's address from GitHub, where Claude stored it.
 
 ```sh
 sudo pacman -S --needed aws-cli-v2
 read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
-export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" R2_BUCKET=blinux-iso R2_PUBLIC_URL
+R2_PUBLIC_URL=$(gh variable get R2_PUBLIC_URL --env release --repo OrghoN/Blinux)
+export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id') R2_BUCKET=blinux-iso R2_PUBLIC_URL
 mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig
 KEEP=100 logged 08-upload-test.log scripts/publish-iso.sh upload-test /tmp/r2-test
 AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=auto \
@@ -344,13 +367,48 @@ AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY 
 unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
 ```
 
-**Pass if:** `08-upload-test.log` ends with your `https://pub-….r2.dev/releases/upload-test/blinux-test.iso` address, then `# exit status: 0`. The `aws s3 rm` line deletes the test files, and `unset` forgets the keys.
+**Pass if:** `08-upload-test.log` shows `The bucket will hold 0 MB of its 9000 MB cap`, ends with your `https://pub-….r2.dev/releases/upload-test/blinux-test.iso` address, then `# exit status: 0`. The `aws s3 rm` line deletes the test files, and `unset` forgets the keys.
 
 **If it fails:**
 
-- **`is the bucket's public access on?`:** the upload worked, but the public address didn't serve the file. Check 6c, and the address in `R2_PUBLIC_URL`.
-- **`AccessDenied` or `InvalidAccessKeyId`:** the token. Check 7a, and that you pasted the keys in the right order. If a key was wrong, also set it again with 7b.
+- **`is the bucket's public access on?`:** the upload worked, but the public address didn't serve the file. Run the check in step 6. If it says `"enabled": false`, see [the guardrails](#guardrails-against-cloudflare-charges).
+- **`AccessDenied`, `InvalidAccessKeyId`, or `couldn't list the bucket`:** the token. Check 7a, and that you pasted the keys in the right order. If a key was wrong, also set it again with 7b.
 - **Anything else:** tell Claude "step 8 failed, read `logs/08-upload-test.log`".
+
+---
+
+## Guardrails against Cloudflare charges
+
+Cloudflare can't cap R2 spending: for R2 it offers only email alerts. Its spending limits cover only Workers and Durable Objects, and this account subscribes to neither. So the limits are built into how Blinux uses the bucket. What R2 charges for, past its monthly free tier:
+
+| What | Free each month | What would use it | Guardrail |
+| --- | --- | --- | --- |
+| Storage | 10 GB-month, from each day's peak | The ISOs, 3.6 GB each | `publish-iso.sh` and the guard |
+| Class A operations (writes, lists) | 1 million | Uploads: a few thousand per release | The guard |
+| Class B operations (reads) | 10 million | Each download, and each request anyone sends to the public address | The guard |
+| Downloaded data | Always free | | |
+
+**In place:**
+
+1. **`publish-iso.sh` caps the bucket at 9 GB.** It deletes old releases before it uploads, not after, so the bucket never holds more than two releases, even mid-upload. If the bucket would still hold more than 9 GB afterwards, it stops before deleting or uploading anything. `release.yml` also checks, before its two hours of tests, that two ISOs fit.
+2. **The `r2-guard` workflow** runs every 15 minutes. It reads the account's R2 use over the last 30 days. If writes or reads pass 80% of the free tier, it **turns the bucket's public address off**. Downloads then stop, and nothing more is charged for them. Its run fails, and GitHub emails you. If storage passes 9 GB, it fails and emails you, but deletes nothing. Until you do step 7d, it only warns that it isn't watching.
+3. **Unfinished uploads are deleted after a day.** An interrupted upload leaves parts in the bucket, and R2 charges storage for them. A lifecycle rule on the bucket removes them after one day, instead of R2's default of seven (`logs/98-lifecycle.log`).
+4. **Standard storage only.** The bucket uses R2's Standard class, which has the free tier. The other class, Infrequent Access, has none and charges for every read.
+5. **Budget alerts by email,** at $1 (step 7e), then $10 and up. These only warn: they don't stop anything.
+6. **The upload token reaches only `blinux-iso`** (step 7a). The guard's token can read usage and change R2 settings, but it lives in the `r2-guard` environment, which only `main` can use.
+
+**If the guard turns downloads off.** Something is reading the bucket far more than real downloads would: look at the bucket's **Metrics** tab in the dashboard. Each download is one read, or a few if it resumes. If it was real demand, a custom domain lets Cloudflare cache the ISO, so most downloads stop counting as reads. If it was a flood, wait for the 30 days to pass. To turn the public address back on, knowing reads past 10 million a month cost $0.36 per million:
+
+```sh
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+cf r2 buckets domains managed replace blinux-iso --enabled --force
+```
+
+The guard turns it off again at its next run if use is still over 80%. To raise its thresholds, set `R2_GUARD_CLASS_A` or `R2_GUARD_CLASS_B` in `.github/workflows/r2-guard.yml`.
+
+**Keep the guard running.** GitHub pauses scheduled workflows in a public repository after 60 days without a commit, and emails you first. If it does, open the **Actions** tab, choose **r2-guard**, and **Enable workflow**.
+
+**To see the use yourself** at any time, run the guard locally as in step 7d, or open **R2 Object Storage**, then **Metrics**, in the dashboard.
 
 ---
 
