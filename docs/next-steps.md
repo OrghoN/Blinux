@@ -4,7 +4,9 @@ A runbook: do the steps in order, top to bottom. Each one says what to run, how 
 
 Updated 2026-12-14. Steps 1 to 3 passed on 8 December on commit `2de3d9d`, and you have since tested that ISO by hand on real hardware. Not everything is perfect, but you're ready for a first release.
 
-**Start at [Your steps to the first release](#your-steps-to-the-first-release).** It's steps 6 to 10: the Cloudflare bucket, its keys in GitHub, a test upload, a green CI, then the tag and the release. Each needs you: a browser sign-in, a payment card, a secret, sudo or an approval. Claude did what it could without those, and the section says what that was, including a fix for the nightly run, which had failed every night since 9 December.
+**Where you are:** `cf` is signed in (step 6b, done on 14 December). R2 isn't turned on yet, so **start at step 6a**, in the dashboard, then 6c.
+
+**[Your steps to the first release](#your-steps-to-the-first-release)** are steps 6 to 10: the Cloudflare bucket, its keys in GitHub, a test upload, a green CI, then the tag and the release. Each needs you: a browser sign-in, a payment card, a secret, sudo or an approval. Claude did what it could without those, and the section says what that was, including a fix for the nightly run, which had failed every night since 9 December.
 
 Steps 1 to 5 stay below for the next time packages change. Older logs are in the dated folders under `logs/`.
 
@@ -20,7 +22,7 @@ source scripts/logged.sh
 
 `logged NAME command` runs the command as usual and also saves everything it prints, errors included, to `logs/NAME`. The log's first line has the time and the commit. Its last line is `# exit status: N`, where 0 means success. No last line means the command was interrupted. Rerunning a step overwrites its log.
 
-**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `89-` so far; don't reuse those numbers.
+**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `92-` so far; don't reuse those numbers.
 
 **One step at a time.** Wait for each step to end, with its `# exit status:` line, before starting the next, even when the next one looks unrelated. The QEMU tests refuse a second run at once, but the rule holds for everything.
 
@@ -40,6 +42,9 @@ Tick these off as you go.
 - [x] Done: step 4, your hand testing on real hardware
 - [ ] 5. DECtalk for AsTeR (not needed for v0.1.0)
 - [ ] 6. Create the R2 bucket
+  - [ ] 6a. Turn R2 on in the dashboard ← **next**
+  - [x] 6b. Sign `cf` in (14 December)
+  - [ ] 6c. Create the bucket and make it public
 - [ ] 7. Give GitHub its R2 credentials
 - [ ] 8. Try an upload
 - [ ] 9. Check nightly, then protect `main`
@@ -244,7 +249,8 @@ Commands that handle secrets are deliberately not logged. Where a value is secre
 - **Checked the Cloudflare setup that was already there.** `scripts/publish-iso.sh` and `release.yml` upload the signed ISO to R2, check the public copy's size, keep the two newest releases, and create a draft GitHub release with the checksums, the signatures and the ISO's link. None of it has talked to a real bucket yet: step 8 is the first time.
 - **`publish-iso.sh` now asks the AWS command-line tool to send checksum headers only when an upload needs them.** Newer versions add them to every upload, and Cloudflare's R2 docs ask S3 tools not to. Its 5 unit tests pass (`logs/86-unit-publish-iso.log`).
 - **Fixed the nightly run, which had failed every night since 9 December.** Its `all-stacks` and `nvidia-cuda` installs fetched `blinux.db` from the stable `repo` release, which doesn't exist until you release, so they got a 404. Nightly now signs its packages with the testing subkey and serves them to the VMs, as `release.yml` already does. This matters after the release too: otherwise nightly would test the stable packages instead of the ones it just built. The fix runs at the next nightly, or step 9 starts one now.
-- **Couldn't create the bucket.** `cf`, the Cloudflare command-line tool, isn't signed in on this machine, and signing in needs your browser.
+- **Couldn't create the bucket.** `cf`, the Cloudflare command-line tool, wasn't signed in on this machine, and signing in needs your browser.
+- **Later that day, after you signed `cf` in:** made Firefox your default browser (it was GNOME Web), so `cf auth login` opens its link there. `cf auth whoami` shows a valid token and one account. Listing buckets fails with `[10042] Please enable R2 through the Cloudflare Dashboard` (`logs/90-r2-buckets-list.log`), so R2 isn't turned on yet: that's step 6a, and it needs your card.
 
 **Not blocking the release:** step 5, DECtalk for AsTeR, can wait for v0.1.1. Your `01-packages-tests.log` from 8 December stopped partway through the smoke tests, but `release.yml` runs every package test again before it signs anything, so a failure there stops the release.
 
@@ -254,12 +260,12 @@ Commands that handle secrets are deliberately not logged. Where a value is secre
 
 **Goal:** a public Cloudflare R2 bucket, `blinux-iso`, for the release ISOs.
 
-**6a. Turn R2 on (dashboard, once).** Sign in at <https://dash.cloudflare.com>, open **R2 Object Storage**, and subscribe to R2. It asks for a payment card even on the free plan, so Claude can't do this part. Up to 10 GB of storage, nothing is charged, and downloads are always free.
+**6a. Turn R2 on (dashboard, once). Not done yet: this is next.** Sign in at <https://dash.cloudflare.com>, open **R2 Object Storage**, and subscribe to R2. It asks for a payment card even on the free plan, so Claude can't do this part. Up to 10 GB of storage, nothing is charged, and downloads are always free.
 
-**6b. Sign `cf` in.** It prints a link and a code, and opens your browser to approve them:
+**6b. Sign `cf` in. Done on 14 December;** redo it only if a `cf` command later says you aren't signed in, because the sign-in expires after a few hours. It opens Firefox. Click Allow, and keep the command in the foreground until it prints `Successfully logged in`: your first try was backgrounded and timed out. If the browser can't reach it, drop `--no-device` to get a link and a code to enter in any browser instead.
 
 ```sh
-cf auth login
+cf auth login --no-device
 logged 06-whoami.log cf auth whoami
 ```
 
@@ -278,7 +284,8 @@ echo "$R2_PUBLIC_URL"
 
 **If it fails:**
 
-- **An error mentioning a subscription or R2 not being enabled:** do 6a.
+- **An error mentioning a subscription or R2 not being enabled** (`[10042] Please enable R2 through the Cloudflare Dashboard`): do 6a. It can take a minute after subscribing to start working.
+- **An error about signing in or an expired token:** redo 6b.
 - **`null` in the address:** run `cf r2 buckets domains managed get blinux-iso` and copy the `domain` it shows into `R2_PUBLIC_URL="https://<domain>"` by hand.
 - **The bucket already exists:** fine, carry on.
 

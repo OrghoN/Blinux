@@ -58,8 +58,9 @@ logged 05-aster-setup.log blinux-aster-setup
 # ======== YOUR STEPS TO THE FIRST RELEASE (6 to 10). Start here. ========
 
 # ---- 6a. In the dashboard (dash.cloudflare.com): R2 Object Storage, subscribe to R2 (needs a card; free up to 10 GB)
-# ---- 6b. Sign cf in (opens your browser)
-cf auth login
+# ---- 6a. Turn R2 on in the dashboard first (needs your card). Not done yet.
+# ---- 6b. Sign cf in (opens Firefox; done 14 Dec, redo only when it expires)
+cf auth login --no-device
 logged 06-whoami.log cf auth whoami
 # ---- 6c. Create the public bucket (check the account name printed by the first line)
 cf accounts list | jq -r '(if type == "array" then . else .result end)[] | "\(.id)  \(.name)"'
