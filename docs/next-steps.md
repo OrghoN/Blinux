@@ -20,7 +20,7 @@ source scripts/logged.sh
 
 `logged NAME command` runs the command as usual and also saves everything it prints, errors included, to `logs/NAME`. The log's first line has the time and the commit. Its last line is `# exit status: N`, where 0 means success. No last line means the command was interrupted. Rerunning a step overwrites its log.
 
-**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `88-` so far; don't reuse those numbers.
+**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `89-` so far; don't reuse those numbers.
 
 **One step at a time.** Wait for each step to end, with its `# exit status:` line, before starting the next, even when the next one looks unrelated. The QEMU tests refuse a second run at once, but the rule holds for everything.
 
@@ -266,11 +266,11 @@ logged 06-whoami.log cf auth whoami
 **6c. Create the bucket and make it public.** The first line finds your account ID. If you have more than one Cloudflare account, it picks the first: check that the name it prints is yours.
 
 ```sh
-cf accounts list | jq -r '.[] | "\(.id)  \(.name)"'
-export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
-logged 06-bucket.log cf r2 buckets create-by-name blinux-iso
-logged 06-public.log cf r2 buckets domains managed update blinux-iso --enabled true
-R2_PUBLIC_URL="https://$(cf r2 buckets domains managed list --bucket-name blinux-iso | jq -r '.domain // .result.domain')"
+cf accounts list | jq -r '(if type == "array" then . else .result end)[] | "\(.id)  \(.name)"'
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '(if type == "array" then . else .result end)[0].id')
+logged 06-bucket.log cf r2 buckets create --name blinux-iso
+logged 06-public.log cf r2 buckets domains managed replace blinux-iso --enabled --force
+R2_PUBLIC_URL="https://$(cf r2 buckets domains managed get blinux-iso | jq -r '.domain // .result.domain')"
 echo "$R2_PUBLIC_URL"
 ```
 
@@ -279,7 +279,7 @@ echo "$R2_PUBLIC_URL"
 **If it fails:**
 
 - **An error mentioning a subscription or R2 not being enabled:** do 6a.
-- **`null` in the address:** run `cf r2 buckets domains managed list --bucket-name blinux-iso` and copy the `domain` it shows into `R2_PUBLIC_URL="https://<domain>"` by hand.
+- **`null` in the address:** run `cf r2 buckets domains managed get blinux-iso` and copy the `domain` it shows into `R2_PUBLIC_URL="https://<domain>"` by hand.
 - **The bucket already exists:** fine, carry on.
 
 Cloudflare rate-limits `r2.dev` addresses and recommends a custom domain for heavy use. That's fine for a first release. If you later put a domain on Cloudflare, connect it to the bucket under **Custom Domains** and change `R2_PUBLIC_URL` in step 7c. Nothing else changes.

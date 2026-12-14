@@ -62,11 +62,11 @@ logged 05-aster-setup.log blinux-aster-setup
 cf auth login
 logged 06-whoami.log cf auth whoami
 # ---- 6c. Create the public bucket (check the account name printed by the first line)
-cf accounts list | jq -r '.[] | "\(.id)  \(.name)"'
-export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
-logged 06-bucket.log cf r2 buckets create-by-name blinux-iso
-logged 06-public.log cf r2 buckets domains managed update blinux-iso --enabled true
-R2_PUBLIC_URL="https://$(cf r2 buckets domains managed list --bucket-name blinux-iso | jq -r '.domain // .result.domain')"
+cf accounts list | jq -r '(if type == "array" then . else .result end)[] | "\(.id)  \(.name)"'
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '(if type == "array" then . else .result end)[0].id')
+logged 06-bucket.log cf r2 buckets create --name blinux-iso
+logged 06-public.log cf r2 buckets domains managed replace blinux-iso --enabled --force
+R2_PUBLIC_URL="https://$(cf r2 buckets domains managed get blinux-iso | jq -r '.domain // .result.domain')"
 echo "$R2_PUBLIC_URL"
 
 # ---- 7a. In the dashboard: R2, Manage API tokens, Create Account API token: Object Read & Write, only blinux-iso
