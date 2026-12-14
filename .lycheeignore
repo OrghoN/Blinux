@@ -1,0 +1,2 @@
+# Sign-in pages that refuse automated checks (403 from CI runners).
+^https://dash\.cloudflare\.com
