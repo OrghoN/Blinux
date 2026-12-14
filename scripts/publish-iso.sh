@@ -26,7 +26,7 @@ out="${2:-out}"
 keep="${KEEP:-2}"
 for v in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_PUBLIC_URL; do
     [[ -n "${!v:-}" ]] || {
-        echo "error: $v is not set (see docs/next-steps.md, step 10)" >&2
+        echo "error: $v is not set (see docs/next-steps.md: Your steps to the first release)" >&2
         exit 1
     }
 done
@@ -46,6 +46,10 @@ name="$(basename "$iso")"
 
 export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
 export AWS_DEFAULT_REGION=auto
+# AWS CLI 2.23 and later add checksum headers to every upload by default.
+# Cloudflare's R2 docs ask S3 tools to send them only when an operation
+# requires them, so the upload doesn't depend on which ones R2 accepts.
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 s3() { aws s3 --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" "$@"; }
 
 prefix="releases/$tag"
