@@ -28,7 +28,7 @@ Every package builds and passes its smoke test, and the ISO builds, locally and 
 | Console speech | Works on a TTY logged in or not, and on the desktop afterwards, in QEMU | A copy of the `console-speech` install, in every state ([log](vm-tests-log.md#12-console-speech-with-nobody-logged-in)), and the `console-speech` case itself, once its test went back to the right VT (`logs/62-test-console-speech.log`, [why](hardware-iso-failure.md#4-console-speech-the-test-went-back-to-the-wrong-vt)). |
 | Real hardware, DECtalk for AsTeR | Not started | Steps 4 and 5. |
 | Signing key, signed repository | Key made and published; installed systems require signatures and get `blinux-keyring` | `keys/blinux.asc`, `deae647`, `1b18b30`. `scripts/sign-repo.sh` signs, locally (step 1) and in CI. The `[blinux]` QEMU cases need `BLINUX_TEST_REPO` until the first release creates the `repo` release. |
-| Release | Not started | Step 8. The ISO is hosted on Cloudflare R2 (step 6 sets it up); `scripts/publish-iso.sh` has 5 unit tests, but no real upload has run yet. |
+| Release | Ready to start | Steps 6 to 10 of [your steps to the first release](next-steps.md#your-steps-to-the-first-release). The ISO is hosted on Cloudflare R2 (steps 6 to 8 set it up); `scripts/publish-iso.sh` has 5 unit tests, but no real upload has run yet. |
 
 ## CI
 
@@ -75,7 +75,7 @@ The ISO is 3588 MiB, over GitHub's 2 GiB limit for one release file, and about 1
 
 - **Cost:** none within R2's free tier, 10 GB of storage, and downloads are free. `scripts/publish-iso.sh` keeps the two newest releases, about 7 GiB, and `release.yml` stops above 4.5 GiB, where two no longer fit.
 - **Trust:** the signatures and checksums are on GitHub, so the ISO host can't change the ISO unnoticed.
-- **What's left:** creating the bucket, the token and the GitHub settings: [step 6](next-steps.md#6-set-up-iso-hosting-on-cloudflare-r2).
+- **What's left:** creating the bucket, the token and the GitHub settings: steps 6 to 8 of [your steps to the first release](next-steps.md#your-steps-to-the-first-release). `cf` wasn't signed in here, so Claude couldn't create the bucket.
 - **The alternatives** that were compared, SourceForge, Internet Archive, Backblaze B2 and others, are in [iso-hosting.md](iso-hosting.md).
 - **Limits:** older releases' ISOs are deleted from the bucket; their checksums stay on GitHub. The free `r2.dev` address is rate-limited; a custom domain on Cloudflare removes that, and only changes `R2_PUBLIC_URL`.
 

@@ -55,36 +55,80 @@ systemctl reboot --boot-loader-entry=auto-windows
 logged 05-install-aster.log sudo pacman -S blinux-aster
 logged 05-aster-setup.log blinux-aster-setup
 
-# ---- 6. ISO hosting on Cloudflare R2 (first create the bucket and token: see the doc)
+# ======== YOUR STEPS TO THE FIRST RELEASE (6 to 10). Start here. ========
+
+# ---- 6a. In the dashboard (dash.cloudflare.com): R2 Object Storage, subscribe to R2 (needs a card; free up to 10 GB)
+# ---- 6b. Sign cf in (opens your browser)
+cf auth login
+logged 06-whoami.log cf auth whoami
+# ---- 6c. Create the public bucket (check the account name printed by the first line)
+cf accounts list | jq -r '.[] | "\(.id)  \(.name)"'
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+logged 06-bucket.log cf r2 buckets create-by-name blinux-iso
+logged 06-public.log cf r2 buckets domains managed update blinux-iso --enabled true
+R2_PUBLIC_URL="https://$(cf r2 buckets domains managed list --bucket-name blinux-iso | jq -r '.domain // .result.domain')"
+echo "$R2_PUBLIC_URL"
+
+# ---- 7a. In the dashboard: R2, Manage API tokens, Create Account API token: Object Read & Write, only blinux-iso
+# ---- 7b. Store the keys (each line asks you to paste one: Access Key ID, then Secret Access Key)
 REPO=OrghoN/Blinux
-gh secret set R2_ACCOUNT_ID --env release --repo "$REPO"
 gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
 gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
+# ---- 7c. Store the account ID, bucket and address (same terminal as 6c)
+gh secret set R2_ACCOUNT_ID --env release --repo "$REPO" --body "$CLOUDFLARE_ACCOUNT_ID"
 gh variable set R2_BUCKET --env release --repo "$REPO" --body blinux-iso
-gh variable set R2_PUBLIC_URL --env release --repo "$REPO" --body "https://pub-<id>.r2.dev"
-logged 06-secrets.log gh secret list --env release --repo "$REPO"
-logged 06-variables.log gh variable list --env release --repo "$REPO"
-# 6d. a test upload (read -rs asks for each value without showing it)
+gh variable set R2_PUBLIC_URL --env release --repo "$REPO" --body "$R2_PUBLIC_URL"
+logged 07-secrets.log gh secret list --env release --repo "$REPO"
+logged 07-variables.log gh variable list --env release --repo "$REPO"
+
+# ---- 8. Try an upload (sudo; read -rs asks for each key without showing it: Access Key ID, then Secret Access Key)
 sudo pacman -S --needed aws-cli-v2
-read -rs R2_ACCOUNT_ID; read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
-export R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET=blinux-iso R2_PUBLIC_URL="https://pub-<id>.r2.dev"
+read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
+export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" R2_BUCKET=blinux-iso R2_PUBLIC_URL
 mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig
-KEEP=100 logged 06-upload-test.log scripts/publish-iso.sh upload-test /tmp/r2-test
+KEEP=100 logged 08-upload-test.log scripts/publish-iso.sh upload-test /tmp/r2-test
 AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=auto \
   aws s3 rm --recursive "s3://blinux-iso/releases/upload-test/" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
 
-# ---- 7. Protect main (only once packages, iso and integration-smoke have passed in CI)
+# ---- 9a. Run nightly now with the fix (about an hour; wait 15 seconds after the first line)
+gh workflow run nightly.yml
+logged 09-nightly.log gh run watch "$(gh run list --workflow nightly.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+logged 09-ci.log gh run list --branch main --limit 6
+# ---- 9b. Protect main (only once 9a passes)
 REPO=OrghoN/Blinux
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<< '{"required_status_checks":{"strict":true,"contexts":["lint","unit","packages","iso","integration-smoke"]},"enforce_admins":false,"required_pull_request_reviews":null,"restrictions":null}'
-logged 07-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
+logged 09-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
 
-# ---- 8. Tag and release v0.1.0 (approve the release environment on GitHub when asked)
+# ---- 10a. Tag and push (starts release.yml, about two hours)
+git pull --ff-only
 git tag -a v0.1.0 -m "Blinux 0.1.0"
-logged 08-push-tag.log git push origin v0.1.0
-logged 08-release-run.log gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
-logged 08-releases.log gh release list
-# publishes the release: only after the release checklist passes
+logged 10-push-tag.log git push origin v0.1.0
+# ---- 10b. Approve, three times (packages, iso, publish). Line 3 shows what's waiting; line 4 approves it
+RUN=$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+ENV_ID=$(gh api repos/OrghoN/Blinux/environments/release --jq .id)
+gh api "repos/OrghoN/Blinux/actions/runs/$RUN/pending_deployments" --jq '.[].environment.name'
+gh api -X POST "repos/OrghoN/Blinux/actions/runs/$RUN/pending_deployments" -F "environment_ids[]=$ENV_ID" -f state=approved -f comment="v0.1.0"
+# ---- 10c. Watch it (in a second terminal, or after the last approval)
+logged 10-release-run.log gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+logged 10-releases.log gh release list
+# ---- 10d. Download and verify the ISO as a user would
+mkdir -p ~/blinux-v0.1.0 && cd ~/blinux-v0.1.0
+ISO_URL=$(gh release view v0.1.0 --repo OrghoN/Blinux --json body --jq .body | grep -o 'https://[^ ]*\.iso' | head -n 1)
+echo "$ISO_URL"
+curl -fL -O "$ISO_URL"
+gh release download v0.1.0 --repo OrghoN/Blinux --pattern '*.sig' --pattern 'sha256sums'
+gpg --import ~/Documents/blinux/keys/blinux.asc
+gpg --verify blinux-*.iso.sig 2>&1 | tee verify-iso.txt
+gpg --verify sha256sums.sig && sha256sum -c sha256sums
+cd ~/Documents/blinux
+# ---- 10e. Release checklist with the screen off; add known issues to the draft notes
+gh release view v0.1.0 --json body --jq .body > /tmp/v0.1.0-notes.md
+nano /tmp/v0.1.0-notes.md
+gh release edit v0.1.0 --notes-file /tmp/v0.1.0-notes.md
+# ---- 10f. Publish: makes the release public (last step)
 gh release edit v0.1.0 --draft=false
+logged 10-published.log gh release view v0.1.0 --json isDraft,url
 
 # ---- Later, before 2027-12-05: extend the testing subkey, then commit and push keys/blinux.asc
 FPR=$(cut -d: -f1 keys/blinux-trusted)

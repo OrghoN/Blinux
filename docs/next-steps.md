@@ -2,15 +2,11 @@
 
 A runbook: do the steps in order, top to bottom. Each one says what to run, how to tell it worked, and what to do if it didn't. The same commands, without the explanations, are in [next-steps.sh](next-steps.sh), to copy one line at a time. Don't run that file as a whole.
 
-Updated 2026-12-08. Steps 1 to 3 passed on 6 December, and you installed that ISO on a test machine: the install worked and Orca spoke. Since then, Blinux has changed in three ways that need a new build, and so a new pass through steps 1 to 4:
+Updated 2026-12-14. Steps 1 to 3 passed on 8 December on commit `2de3d9d`, and you have since tested that ISO by hand on real hardware. Not everything is perfect, but you're ready for a first release.
 
-- **GNOME Tour no longer opens at the first login.** It can't be used with Orca. Why it opened, and the fix: [gnome-tour-failure.md](gnome-tour-failure.md) and [gnome-tour-fixes-log.md](gnome-tour-fixes-log.md).
-- **The installer can dual boot, and give home a partition of its own.** It installs next to another system in free space, or in place of one partition, and home can go on a new partition or on one that already exists, keeping its files. The README's "Dual boot and a separate home" explains it.
-- **Orca is in sleep mode in Emacs,** including `emacsclient` windows, so it doesn't talk over Emacspeak. Ctrl+Alt+Shift+Q turns it on there for a while.
+**Start at [Your steps to the first release](#your-steps-to-the-first-release).** It's steps 6 to 10: the Cloudflare bucket, its keys in GitHub, a test upload, a green CI, then the tag and the release. Each needs you: a browser sign-in, a payment card, a secret, sudo or an approval. Claude did what it could without those, and the section says what that was, including a fix for the nightly run, which had failed every night since 9 December.
 
-All of it is pushed. Unit tests and lint pass, and the installer's QEMU cases, the two new ones included, passed against the 6 December ISO with the new installer copied over its old one. What no test has done yet is build the packages and the ISO with these changes, which needs sudo: that's steps 1 and 2. Step 3 then runs every QEMU test on the result, including the accessibility test, which now also checks for the tour and Orca's sleep mode.
-
-Your logs from 6 December are in `logs/2026-12-06-hardware/`, and older ones in `logs/2026-12-05/` and `logs/2026-12-05-keyring/`, so the new ones don't overwrite them.
+Steps 1 to 5 stay below for the next time packages change. Older logs are in the dated folders under `logs/`.
 
 ## Before you start
 
@@ -24,7 +20,7 @@ source scripts/logged.sh
 
 `logged NAME command` runs the command as usual and also saves everything it prints, errors included, to `logs/NAME`. The log's first line has the time and the commit. Its last line is `# exit status: N`, where 0 means success. No last line means the command was interrupted. Rerunning a step overwrites its log.
 
-**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `85-` so far; don't reuse those numbers.
+**Log numbers:** logs `01-` to `19-` are yours. Claude's runs are `20-` onwards, up to `86-` so far; don't reuse those numbers.
 
 **One step at a time.** Wait for each step to end, with its `# exit status:` line, before starting the next, even when the next one looks unrelated. The QEMU tests refuse a second run at once, but the rule holds for everything.
 
@@ -32,23 +28,22 @@ source scripts/logged.sh
 
 **Long steps:** steps 2 and 3 can take a long time. If you might close the terminal, work inside `tmux` (`sudo pacman -S tmux`, then `tmux`, then `source scripts/logged.sh` again).
 
-**Commands that handle secrets** (step 6) are deliberately not logged.
+**Commands that handle secrets** (steps 7 and 8) are deliberately not logged.
 
 ## Progress
 
 Tick these off as you go.
 
 - [x] Done: CI, fast checks, the signing key, GitHub's environments and secrets, `SigLevel = Required` (your run, and [what was checked](hardware-iso-failure.md#the-signing-key))
-- [x] Done, 6 December: steps 1 to 3 on commit `0f71a9d`: packages signed with the main key and tested, the ISO built, all 34 QEMU tests and 4 accessibility tests passed
-- [x] Done, 8 December: step 4's first install on a test machine. It installed and Orca spoke, but GNOME Tour opened and couldn't be used (now fixed)
-- [ ] 1. Rebuild the packages, sign them, and test them
-- [ ] 2. Build the ISO
-- [ ] 3. QEMU tests, on the new ISO
-- [ ] 4. Real hardware, again
-- [ ] 5. DECtalk for AsTeR
-- [ ] 6. Set up ISO hosting on Cloudflare R2
-- [ ] 7. Protect `main`
-- [ ] 8. Tag and release v0.1.0
+- [x] Done, 6 December: steps 1 to 3 on commit `0f71a9d`, and a first install on a test machine
+- [x] Done, 8 December: steps 1 to 3 on commit `2de3d9d` (the package smoke tests were cut short; `release.yml` runs them again)
+- [x] Done: step 4, your hand testing on real hardware
+- [ ] 5. DECtalk for AsTeR (not needed for v0.1.0)
+- [ ] 6. Create the R2 bucket
+- [ ] 7. Give GitHub its R2 credentials
+- [ ] 8. Try an upload
+- [ ] 9. Check nightly, then protect `main`
+- [ ] 10. Tag and release v0.1.0
 
 ---
 
@@ -113,7 +108,7 @@ logged 02-iso-size.log ls -l --block-size=M out/
 
 **Goal:** run every QEMU test against the ISO from step 2.
 
-**`BLINUX_TEST_REPO=repo/x86_64`** serves your signed local repository to the virtual machines as `[blinux]`. Every run below sets it. The stable `repo` release on GitHub, which installed systems normally use, only exists after the first release (step 8), so without it, any case that installs from `[blinux]` fails with a 404.
+**`BLINUX_TEST_REPO=repo/x86_64`** serves your signed local repository to the virtual machines as `[blinux]`. Every run below sets it. The stable `repo` release on GitHub, which installed systems normally use, only exists after the first release (step 10), so without it, any case that installs from `[blinux]` fails with a 404.
 
 First the single case CI runs, about 10 minutes:
 
@@ -155,7 +150,7 @@ What's new in these runs:
 
 **Goal:** check by ear what no automated test can, on the new ISO. Last time's install worked; this time also listen for the three changes, and try the new install choices.
 
-**Which `[blinux]` to install from.** Installed systems use the stable `repo` release, which only exists after step 8. Until then, install from `repo-testing`, which CI builds on every push and signs with your testing subkey, which `blinux-keyring` trusts. 4b shows how. The installed system keeps `repo-testing` in `/etc/pacman.d/blinux.conf`. That's fine for a test machine. Change it to `repo` after the first release.
+**Which `[blinux]` to install from.** Installed systems use the stable `repo` release, which only exists after step 10. Until then, install from `repo-testing`, which CI builds on every push and signs with your testing subkey, which `blinux-keyring` trusts. 4b shows how. The installed system keeps `repo-testing` in `/etc/pacman.d/blinux.conf`. That's fine for a test machine. Change it to `repo` after the first release.
 
 **4a. Write the new ISO to the USB stick.** First find the stick's device name:
 
@@ -238,100 +233,216 @@ Then open Emacs and run `M-x load-library RET aster RET`, then `M-x aster`. Writ
 
 ---
 
-## 6. Set up ISO hosting on Cloudflare R2
+## Your steps to the first release
 
-**Goal:** a place for release ISOs, and GitHub able to upload to it.
+Everything here needs you: a browser sign-in, a payment card, a secret, sudo, or a decision only you can make, such as approving a release. Claude did the rest (see "What Claude did on 14 December" below). Do the steps in order. Each step's commands go into one terminal at the top of the repository, after `source scripts/logged.sh`. Copy them one line at a time.
 
-**Decided:** the ISO goes to Cloudflare R2, and the GitHub release keeps the checksums, the signatures and a link. Your ISO is 3588 MiB, over GitHub's 2048 MiB limit for one file. R2's free tier has 10 GB of storage, and downloads are free, however many there are. `release.yml` uploads with `scripts/publish-iso.sh`, which keeps the two newest releases, about 7 GiB, inside the free 10 GB. Because the checksums and signatures stay on GitHub, a tampered ISO on R2 fails verification.
+Commands that handle secrets are deliberately not logged. Where a value is secret, the command asks for it, so it never lands in your shell history.
 
-**You'll need:** a Cloudflare account (free). To turn R2 on, Cloudflare asks for a payment method; within the free tier nothing is charged.
+### What Claude did on 14 December
 
-**6a. Create the bucket,** in the Cloudflare dashboard:
+- **Checked the Cloudflare setup that was already there.** `scripts/publish-iso.sh` and `release.yml` upload the signed ISO to R2, check the public copy's size, keep the two newest releases, and create a draft GitHub release with the checksums, the signatures and the ISO's link. None of it has talked to a real bucket yet: step 8 is the first time.
+- **`publish-iso.sh` now asks the AWS command-line tool to send checksum headers only when an upload needs them.** Newer versions add them to every upload, and Cloudflare's R2 docs ask S3 tools not to. Its 5 unit tests pass (`logs/86-unit-publish-iso.log`).
+- **Fixed the nightly run, which had failed every night since 9 December.** Its `all-stacks` and `nvidia-cuda` installs fetched `blinux.db` from the stable `repo` release, which doesn't exist until you release, so they got a 404. Nightly now signs its packages with the testing subkey and serves them to the VMs, as `release.yml` already does. This matters after the release too: otherwise nightly would test the stable packages instead of the ones it just built. The fix runs at the next nightly, or step 9 starts one now.
+- **Couldn't create the bucket.** `cf`, the Cloudflare command-line tool, isn't signed in on this machine, and signing in needs your browser.
 
-1. **R2 Object Storage**, then **Create bucket**. Name it `blinux-iso`. Leave the location on automatic.
-2. In the bucket's **Settings**, under **Public access**, turn on the **R2.dev subdomain**. Copy the address it shows, `https://pub-<id>.r2.dev`. Cloudflare rate-limits r2.dev addresses and suggests a custom domain for heavy use. If you own a domain on Cloudflare, you can connect one later (**Custom Domains**, in the same place) and change `R2_PUBLIC_URL` below; nothing else changes.
-3. On the R2 overview page, copy your **Account ID**.
-
-**6b. Create an API token** for GitHub: **R2 Object Storage**, **Manage API tokens**, **Create API token**. Give it **Object Read & Write**, and restrict it to the `blinux-iso` bucket. Copy the **Access Key ID** and **Secret Access Key**: the secret is only shown once.
-
-**6c. Give them to the `release` environment.** Each `gh secret set` line asks you to paste the value, so it never lands in your shell history. These aren't logged.
-
-```sh
-REPO=OrghoN/Blinux
-gh secret set R2_ACCOUNT_ID --env release --repo "$REPO"
-gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
-gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
-gh variable set R2_BUCKET --env release --repo "$REPO" --body blinux-iso
-gh variable set R2_PUBLIC_URL --env release --repo "$REPO" --body "https://pub-<id>.r2.dev"
-logged 06-secrets.log gh secret list --env release --repo "$REPO"
-logged 06-variables.log gh variable list --env release --repo "$REPO"
-```
-
-Replace `https://pub-<id>.r2.dev` with the address from 6a, without a `/` at the end.
-
-**Pass if:** `06-secrets.log` lists the three `R2_` secrets, next to `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`, and `06-variables.log` lists `R2_BUCKET` and `R2_PUBLIC_URL`.
-
-**6d. Try an upload** with a tiny stand-in ISO, so a mistake shows up now and not at the end of a release run. It needs the AWS command-line tool, which speaks R2's protocol. `read -rs` asks for each value without showing or saving it.
-
-```sh
-sudo pacman -S --needed aws-cli-v2
-read -rs R2_ACCOUNT_ID; read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
-export R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET=blinux-iso R2_PUBLIC_URL="https://pub-<id>.r2.dev"
-mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig
-KEEP=100 logged 06-upload-test.log scripts/publish-iso.sh upload-test /tmp/r2-test
-AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=auto \
-  aws s3 rm --recursive "s3://blinux-iso/releases/upload-test/" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
-```
-
-**Pass if:** `06-upload-test.log` ends with your `https://pub-....r2.dev/releases/upload-test/blinux-test.iso` address, then `# exit status: 0`. The last command deletes the test files.
-
-**If it fails:** `is the bucket's public access on?` means the upload worked but the public address didn't serve it: check 6a step 2, and the address you gave. An `AccessDenied` or `InvalidAccessKeyId` means the token: check 6b. Tell Claude to read the log if it's anything else.
+**Not blocking the release:** step 5, DECtalk for AsTeR, can wait for v0.1.1. Your `01-packages-tests.log` from 8 December stopped partway through the smoke tests, but `release.yml` runs every package test again before it signs anything, so a failure there stops the release.
 
 ---
 
-## 7. Protect `main`
+## 6. Create the R2 bucket
 
-**Goal:** from now on, nothing merges into `main` unless CI passes.
+**Goal:** a public Cloudflare R2 bucket, `blinux-iso`, for the release ISOs.
 
-**Only do this** once CI's `packages`, `iso` and `integration-smoke` jobs have each passed at least once. They all passed on `7c996bf` (run 47613755485, see [keyring-fixes-log.md](keyring-fixes-log.md#ci-after-the-push)), but check a fresh `gh run list` in case a later push broke something. A required check that can't pass blocks every merge, yours included. After this, change `main` through pull requests.
+**6a. Turn R2 on (dashboard, once).** Sign in at <https://dash.cloudflare.com>, open **R2 Object Storage**, and subscribe to R2. It asks for a payment card even on the free plan, so Claude can't do this part. Up to 10 GB of storage, nothing is charged, and downloads are always free.
+
+**6b. Sign `cf` in.** It prints a link and a code, and opens your browser to approve them:
+
+```sh
+cf auth login
+logged 06-whoami.log cf auth whoami
+```
+
+**6c. Create the bucket and make it public.** The first line finds your account ID. If you have more than one Cloudflare account, it picks the first: check that the name it prints is yours.
+
+```sh
+cf accounts list | jq -r '.[] | "\(.id)  \(.name)"'
+export CLOUDFLARE_ACCOUNT_ID=$(cf accounts list | jq -r '.[0].id')
+logged 06-bucket.log cf r2 buckets create-by-name blinux-iso
+logged 06-public.log cf r2 buckets domains managed update blinux-iso --enabled true
+R2_PUBLIC_URL="https://$(cf r2 buckets domains managed list --bucket-name blinux-iso | jq -r '.domain // .result.domain')"
+echo "$R2_PUBLIC_URL"
+```
+
+**Pass if:** the last line prints an address like `https://pub-0123abcd.r2.dev`, with no `null` in it, and `06-public.log` shows `"enabled": true`.
+
+**If it fails:**
+
+- **An error mentioning a subscription or R2 not being enabled:** do 6a.
+- **`null` in the address:** run `cf r2 buckets domains managed list --bucket-name blinux-iso` and copy the `domain` it shows into `R2_PUBLIC_URL="https://<domain>"` by hand.
+- **The bucket already exists:** fine, carry on.
+
+Cloudflare rate-limits `r2.dev` addresses and recommends a custom domain for heavy use. That's fine for a first release. If you later put a domain on Cloudflare, connect it to the bucket under **Custom Domains** and change `R2_PUBLIC_URL` in step 7c. Nothing else changes.
+
+---
+
+## 7. Give GitHub its R2 credentials
+
+**Goal:** the `release` environment can upload to the bucket, and only to it.
+
+**7a. Create an R2 API token** (dashboard; it's a credential, so Claude doesn't make it). In **R2 Object Storage**, open **Manage API tokens**, then **Create Account API token**. Choose:
+
+- **Permissions:** Object Read & Write.
+- **Specify bucket(s):** apply to specific buckets only: `blinux-iso`.
+- **TTL:** forever, or a date you'll remember to renew. An expired token makes a release fail at its last step.
+
+Keep the page open: it shows the **Access Key ID** and the **Secret Access Key** only once.
+
+**7b. Store the two keys** in the `release` environment. Each line asks you to paste one: the Access Key ID first, then the Secret Access Key.
+
+```sh
+REPO=OrghoN/Blinux
+gh secret set R2_ACCESS_KEY_ID --env release --repo "$REPO"
+gh secret set R2_SECRET_ACCESS_KEY --env release --repo "$REPO"
+```
+
+**7c. Store the account ID, the bucket and the address.** In the same terminal as 6c, which set `CLOUDFLARE_ACCOUNT_ID` and `R2_PUBLIC_URL`:
+
+```sh
+gh secret set R2_ACCOUNT_ID --env release --repo "$REPO" --body "$CLOUDFLARE_ACCOUNT_ID"
+gh variable set R2_BUCKET --env release --repo "$REPO" --body blinux-iso
+gh variable set R2_PUBLIC_URL --env release --repo "$REPO" --body "$R2_PUBLIC_URL"
+logged 07-secrets.log gh secret list --env release --repo "$REPO"
+logged 07-variables.log gh variable list --env release --repo "$REPO"
+```
+
+**Pass if:** `07-secrets.log` lists `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, next to `BLINUX_GPG_KEY` and `BLINUX_GPG_PASSPHRASE`. `07-variables.log` lists `R2_BUCKET` and `R2_PUBLIC_URL`, and the address has no `/` at the end.
+
+---
+
+## 8. Try an upload
+
+**Goal:** catch a wrong key or a private bucket now, not at the end of a release run of about two hours.
+
+It needs the AWS command-line tool, which speaks R2's protocol (sudo). Then `read -rs` asks for each value without showing or saving it: paste the Access Key ID, press Enter, then the Secret Access Key, then Enter. The rest uses the values from steps 6 and 7.
+
+```sh
+sudo pacman -S --needed aws-cli-v2
+read -rs R2_ACCESS_KEY_ID; read -rs R2_SECRET_ACCESS_KEY
+export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" R2_BUCKET=blinux-iso R2_PUBLIC_URL
+mkdir -p /tmp/r2-test && echo test > /tmp/r2-test/blinux-test.iso && touch /tmp/r2-test/blinux-test.iso.sig
+KEEP=100 logged 08-upload-test.log scripts/publish-iso.sh upload-test /tmp/r2-test
+AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=auto \
+  aws s3 rm --recursive "s3://blinux-iso/releases/upload-test/" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+```
+
+**Pass if:** `08-upload-test.log` ends with your `https://pub-….r2.dev/releases/upload-test/blinux-test.iso` address, then `# exit status: 0`. The `aws s3 rm` line deletes the test files, and `unset` forgets the keys.
+
+**If it fails:**
+
+- **`is the bucket's public access on?`:** the upload worked, but the public address didn't serve the file. Check 6c, and the address in `R2_PUBLIC_URL`.
+- **`AccessDenied` or `InvalidAccessKeyId`:** the token. Check 7a, and that you pasted the keys in the right order. If a key was wrong, also set it again with 7b.
+- **Anything else:** tell Claude "step 8 failed, read `logs/08-upload-test.log`".
+
+---
+
+## 9. Check nightly, then protect `main`
+
+**Goal:** CI is green on the commit you'll tag, and from now on nothing merges into `main` unless CI passes.
+
+**9a. Run nightly now, with Claude's fix**, instead of waiting for tonight. It takes about an hour. Wait about 15 seconds after the first line before the second.
+
+```sh
+gh workflow run nightly.yml
+logged 09-nightly.log gh run watch "$(gh run list --workflow nightly.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+logged 09-ci.log gh run list --branch main --limit 6
+```
+
+**Pass if:** `09-nightly.log` ends with `# exit status: 0`, and in `09-ci.log` the newest `ci` run says `success`. If nightly fails, tell Claude "step 9 failed, read `logs/09-nightly.log`". You could still release, since `release.yml` serves its own packages to the tests, but it's better to know why first.
+
+**9b. Protect `main`.** A required check that can't pass blocks every merge, yours included, so only do this once 9a passes. After this, change `main` through pull requests.
 
 ```sh
 REPO=OrghoN/Blinux
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - <<< '{"required_status_checks":{"strict":true,"contexts":["lint","unit","packages","iso","integration-smoke"]},"enforce_admins":false,"required_pull_request_reviews":null,"restrictions":null}'
-logged 07-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
+logged 09-protection.log gh api "repos/$REPO/branches/main/protection" --jq .required_status_checks.contexts
 ```
 
-**Pass if:** `07-protection.log` lists `lint`, `unit`, `packages`, `iso` and `integration-smoke`.
+**Pass if:** `09-protection.log` lists `lint`, `unit`, `packages`, `iso` and `integration-smoke`.
 
 ---
 
-## 8. Tag and release v0.1.0
+## 10. Tag and release v0.1.0
 
 **Goal:** build, sign, test and publish the first release.
 
-**Only do this when** steps 1 to 7 are done.
-
-Tagging starts `release.yml`. It builds every package, tests them, then signs them with the release key, and builds the ISO from them. It asks for your approval in the `release` environment first: approve it in the Actions tab on GitHub. Then it runs the full test suite against the ISO, publishes the packages as the stable `repo` release, uploads the ISO to R2, and creates a **draft** release with the checksums, the signatures and the ISO's link. Wait about 15 seconds after pushing the tag before watching.
+**10a. Tag and push.** Tagging starts `release.yml`. It builds and tests every package, signs them with your main key, builds and signs the ISO, runs the full QEMU and accessibility suite on that ISO, then publishes the packages as the stable `repo` release, uploads the ISO to R2 and creates a **draft** GitHub release. It takes about two hours.
 
 ```sh
+git pull --ff-only
 git tag -a v0.1.0 -m "Blinux 0.1.0"
-logged 08-push-tag.log git push origin v0.1.0
-logged 08-release-run.log gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
-logged 08-releases.log gh release list
+logged 10-push-tag.log git push origin v0.1.0
+```
+
+**10b. Approve it, three times.** The `packages`, `iso` and `publish` jobs each wait for your approval, because they can use the release key or the R2 keys. GitHub emails you each time, or approve on the run's page in the Actions tab. To approve from the terminal instead, run the first two lines once, then the last line each time a job is waiting. The fourth line shows whether one is waiting; empty output means none is.
+
+```sh
+RUN=$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+ENV_ID=$(gh api repos/OrghoN/Blinux/environments/release --jq .id)
+gh api "repos/OrghoN/Blinux/actions/runs/$RUN/pending_deployments" --jq '.[].environment.name'
+gh api -X POST "repos/OrghoN/Blinux/actions/runs/$RUN/pending_deployments" -F "environment_ids[]=$ENV_ID" -f state=approved -f comment="v0.1.0"
+```
+
+**10c. Watch it to the end,** in a second terminal, or after the last approval:
+
+```sh
+source scripts/logged.sh
+logged 10-release-run.log gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+logged 10-releases.log gh release list
 ```
 
 **Pass if:**
 
-- `08-release-run.log` ends with `# exit status: 0`.
-- `08-releases.log` shows `v0.1.0` as a draft, and `repo` as a pre-release.
+- `10-release-run.log` ends with `# exit status: 0`.
+- `10-releases.log` shows `v0.1.0` as a draft, and `repo` as a pre-release.
 
-Then download the ISO from the link in the draft release's notes, and verify it as the notes say. `gpg --verify` should say `using EDDSA key C5B752656457DCABB5645E14FF32AE999CDAA004`, the main key. If it names `451C…`, the testing subkey, don't publish: tell Claude. Then work through [the release checklist](../tests/manual/release-checklist.md) with the screen off. Only when every item passes, publish:
+**If it fails:** tell Claude "step 10 failed, read `logs/10-release-run.log`". Nothing is public yet: the draft isn't created until every test passes. The stable `repo` release, though, is published just before the ISO upload, so if only the R2 upload failed, the packages may already be out. That's harmless, since nothing points at them until the ISO is public. A failed run can be retried with `gh run rerun "$RUN" --failed`, without a new tag.
+
+**10d. Download and verify the ISO as a user would.** The first line reads the ISO's address from the draft's notes.
+
+```sh
+mkdir -p ~/blinux-v0.1.0 && cd ~/blinux-v0.1.0
+ISO_URL=$(gh release view v0.1.0 --repo OrghoN/Blinux --json body --jq .body | grep -o 'https://[^ ]*\.iso' | head -n 1)
+echo "$ISO_URL"
+curl -fL -O "$ISO_URL"
+gh release download v0.1.0 --repo OrghoN/Blinux --pattern '*.sig' --pattern 'sha256sums'
+gpg --import ~/Documents/blinux/keys/blinux.asc
+gpg --verify blinux-*.iso.sig 2>&1 | tee verify-iso.txt
+gpg --verify sha256sums.sig && sha256sum -c sha256sums
+cd ~/Documents/blinux
+```
+
+**Pass if:** both `gpg` lines say `Good signature`, `verify-iso.txt` says `using EDDSA key C5B752656457DCABB5645E14FF32AE999CDAA004` (your main key), and `sha256sum` says `OK`. If it names `451C…`, the testing subkey, don't publish: tell Claude.
+
+**10e. Release checklist, and known issues.** Work through [the release checklist](../tests/manual/release-checklist.md) with the screen off, on the ISO from 10d. You said not everything is perfect: that's normal for a 0.1.0. Release when nothing in the list would stop a blind user installing and using Blinux, and write what's left into the release notes, so users hear about it before they find it. To add a "Known issues" section to the draft:
+
+```sh
+gh release view v0.1.0 --json body --jq .body > /tmp/v0.1.0-notes.md
+nano /tmp/v0.1.0-notes.md
+gh release edit v0.1.0 --notes-file /tmp/v0.1.0-notes.md
+```
+
+In nano, add your section above `### Changes`, then save with Ctrl+O, Enter, and quit with Ctrl+X. Use any editor you like instead.
+
+**10f. Publish.** This makes the release public, so it's the last step.
 
 ```sh
 gh release edit v0.1.0 --draft=false
+logged 10-published.log gh release view v0.1.0 --json isDraft,url
 ```
 
-That makes the release public. It's the last step. Machines from step 4 can then switch to the stable repository: in `/etc/pacman.d/blinux.conf`, change `repo-testing` to `repo`.
+**Pass if:** `10-published.log` shows `"isDraft": false`. Then tell Claude, who will update the README, which still says there's no release yet. Machines from step 4 can switch to the stable repository: in `/etc/pacman.d/blinux.conf`, change `repo-testing` to `repo` (sudo).
 
 ---
 
