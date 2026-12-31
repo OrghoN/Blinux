@@ -33,4 +33,6 @@ The second source was added after the first test run of this fix, on 31 December
 - `makepkg` in the 27 December image: it uses a kept download with no network, and rejects one whose checksum is wrong.
 - The unit tests, with six new ones for these changes. One other test, on version numbers, needs pacman's `vercmp` and didn't run there; CI runs it.
 
-**Not tested:** a real fastjet build, or anything after it. The machine that made this fix can't reach Arch's mirrors. The ISO and QEMU jobs haven't run since 23 December either, so they may show something new.
+Then a full nightly run on the branch `fix/nightly-fastjet`, commit `cb5976d`, on 31 December: **every job passed.** fastjet built from Gentoo's copy. All seven smoke tests, both live boots, all seven installs and the accessibility tests passed on the new ISO. That run also closed the "Nightly build is failing" issue.
+
+**Not tested:** `release.yml`, which has never run. It got the same two cache steps as `nightly.yml`.
