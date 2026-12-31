@@ -23,6 +23,8 @@
 # Environment:
 #   REPO_DIR     output directory (default: repo/x86_64)
 #   BUILD_DIR    scratch directory (default: build)
+#   SOURCE_DIR   where AUR packages' source downloads are kept between builds
+#                (default: BUILD_DIR/sources)
 #   BUILD_USER   unprivileged user for builds when running as root (default: builder,
 #                or $SUDO_USER when run through sudo)
 #   AUR_URL      where AUR package bases are cloned from (default: https://aur.archlinux.org)
@@ -36,6 +38,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_DIR="${REPO_DIR:-$ROOT/repo/x86_64}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 CHROOT_DIR="$BUILD_DIR/chroot"
+SOURCE_DIR="${SOURCE_DIR:-$BUILD_DIR/sources}"
 REPO_NAME=blinux
 AUR_URL="${AUR_URL:-https://aur.archlinux.org}"
 SOURCE_VERSIONS="${SOURCE_VERSIONS:-1}"
@@ -165,8 +168,13 @@ ensure_chroot() {
 
 sync_chroot_repo() {
     # arch-nspawn bind-mounts REPO_DIR, so pacman sees new packages at once.
+    #
+    # gcc-libs, by name: gfortran links every program with -lquadmath, but
+    # gcc-fortran doesn't depend on libquadmath. base-devel used to bring it
+    # in through gc, until gc 8.2.12-2 (24 December 2026) dropped gcc-libs,
+    # and fastjet stopped linking (docs/nightly-fastjet-failure.md).
     [[ "$MODE" == chroot ]] || return 0
-    arch-nspawn "$CHROOT_DIR/root" pacman -Syu --noconfirm >/dev/null
+    arch-nspawn "$CHROOT_DIR/root" pacman -Syu --noconfirm --needed gcc-libs >/dev/null
 }
 
 stage_local() {
@@ -301,9 +309,17 @@ import_pgp_keys() {
 build_dir() {
     # AUR packages skip their own test suites (--nocheck): their checkdepends
     # form cycles. Blinux's packages always run check().
-    local dir="$1" user extra=()
-    [[ "$dir" == "$BUILD_DIR/aur/"* ]] && extra=(--nocheck)
+    local dir="$1" user extra=() env=()
     user="$(build_user)"
+    if [[ "$dir" == "$BUILD_DIR/aur/"* ]]; then
+        extra=(--nocheck)
+        # Downloads outlive the package's directory, so CI can keep them from
+        # one night to the next: fastjet.fr often doesn't answer. makepkg
+        # checks a kept file against the PKGBUILD's checksum like a new one.
+        mkdir -p "$SOURCE_DIR"
+        if is_root; then chown "$user" "$SOURCE_DIR"; fi
+        env=(SRCDEST="$SOURCE_DIR")
+    fi
     # The build user owns the directory before makepkg runs as that user at
     # all: even makepkg --packagelist needs to write there.
     if is_root; then chown -R "$user" "$dir"; fi
@@ -315,7 +331,7 @@ build_dir() {
     import_pgp_keys "$dir"
     case "$MODE" in
         chroot)
-            (cd "$dir" && makechrootpkg -c -U "$user" -r "$CHROOT_DIR" -- --noconfirm "${extra[@]}")
+            (cd "$dir" && env "${env[@]}" makechrootpkg -c -U "$user" -r "$CHROOT_DIR" -- --noconfirm "${extra[@]}")
             ;;
         nodeps)
             (cd "$dir" && as_user makepkg -d -f --noconfirm)

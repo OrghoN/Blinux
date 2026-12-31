@@ -28,8 +28,23 @@ jobs:
           # build-repo.sh numbers Blinux package versions from the history.
           fetch-depth: 0
       - run: scripts/ci/free-disk.sh
+      # Upstream servers, fastjet.fr above all, don't always answer. makepkg
+      # still checks every kept file against its PKGBUILD's checksum.
+      - name: Restore the AUR packages' source downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/sources/*.tar.*
+          key: aur-sources-${{ hashFiles('packages/aur.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: aur-sources-${{ hashFiles('packages/aur.lock') }}-
       - name: Rebuild every package against today's Arch
         run: scripts/ci/arch-run.sh "devtools" scripts/build-repo.sh --force
+      # Even after a failed build: what did download shouldn't be fetched again.
+      - name: Keep the source downloads for the next run
+        if: always() && hashFiles('build/sources/*.tar.*') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/sources/*.tar.*
+          key: aur-sources-${{ hashFiles('packages/aur.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Resolution matrix and smoke tests, heavy stacks included
         run: scripts/ci/arch-run.sh "devtools arch-install-scripts" env SMOKE_HEAVY=1 make --no-print-directory packages-tests
       - name: Import the testing signing subkey

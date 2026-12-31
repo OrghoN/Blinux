@@ -116,8 +116,16 @@ build_repo() {
 @test "pacman is updated inside the chroot, and nothing is copied into it" {
     build_repo
     [ "$status" -eq 0 ]
-    grep -q "^arch-nspawn $CHROOT pacman -Syu --noconfirm$" "$STUB_LOG"
+    grep -q "^arch-nspawn $CHROOT pacman -Syu --noconfirm " "$STUB_LOG"
     [ ! -e "$CHROOT/srv" ]
+}
+
+@test "the chroot has gcc-libs, which gfortran needs and nothing else brings in" {
+    # Without libquadmath, anything linked with gfortran's libraries stopped
+    # at 'cannot find -lquadmath' (docs/nightly-fastjet-failure.md).
+    build_repo
+    [ "$status" -eq 0 ]
+    grep -q "^arch-nspawn $CHROOT pacman -Syu --noconfirm --needed gcc-libs$" "$STUB_LOG"
 }
 
 @test "chroot mode refuses to run without root" {
@@ -390,6 +398,40 @@ build_aur() {
     [ "$status" -ne 0 ]
     [[ "$output" == *"0001-test.patch no longer applies to fakeaur"* ]]
     ! grep -q '^makechrootpkg' "$STUB_LOG"
+}
+
+@test "an AUR package's downloads are kept outside its directory, for the next build" {
+    fake_aur
+    cat >"$STUBS/makechrootpkg" <<'EOF'
+#!/bin/sh
+echo "SRCDEST=$SRCDEST" >>"$STUB_LOG"
+[ -d "$SRCDEST" ] || exit 1
+[ -f "$SRCDEST/fakeaur-1.tar.gz" ] && echo "source kept" >>"$STUB_LOG"
+: >"$SRCDEST/fakeaur-1.tar.gz"
+: >"$MAKEPKG_LIST"
+EOF
+    build_aur
+    [ "$status" -eq 0 ]
+    grep -qx "SRCDEST=$BUILD_DIR/sources" "$STUB_LOG"
+    ! grep -q 'source kept' "$STUB_LOG"
+    # The next night: a new checkout and a new repository, the same downloads.
+    rm -rf "$REPO_DIR" "$BUILD_DIR/aur"
+    build_aur
+    [ "$status" -eq 0 ]
+    grep -q 'source kept' "$STUB_LOG"
+}
+
+@test "Blinux's own packages keep their sources in their own directory" {
+    stub_build
+    cat >"$STUBS/makechrootpkg" <<'EOF'
+#!/bin/sh
+echo "SRCDEST=${SRCDEST-unset}" >>"$STUB_LOG"
+: >"$MAKEPKG_LIST"
+EOF
+    unset SRCDEST
+    MAKEPKG_LIST="$BUILD_DIR/pkgs/blinux-tools/blinux-tools-0.1.0-1-any.pkg.tar.zst" build_tools
+    [ "$status" -eq 0 ]
+    grep -qx "SRCDEST=unset" "$STUB_LOG"
 }
 
 @test "an AUR package without patches is built as pinned" {
