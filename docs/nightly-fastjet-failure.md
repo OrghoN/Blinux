@@ -20,14 +20,17 @@ Arch's own Docker images show the same. In `base-devel-20261220`, `gcc a.c -lqua
 
 On 22, 29 and 31 December, the build never got that far: `curl: (28) Failed to connect to fastjet.fr:80`, four times, over nine minutes. It has happened before ([make-fixes-log.md](make-fixes-log.md), [vm-tests-log.md](vm-tests-log.md)). fastjet's only download is on that server, and nightly fetched it again every night.
 
-**Fix:** AUR packages' downloads now go to `build/sources`, and `nightly.yml` and `release.yml` keep that folder's archives from one run to the next in GitHub's cache. makepkg checks a kept file against the PKGBUILD's checksum or signature, like a new one. GitHub drops a cache after 7 days without use, and nightly uses it every night.
+**Fix,** in two parts:
 
-The first run after this fix still has to reach fastjet.fr once. If it fails with the same `curl: (28)`, rerun it.
+- **A second source.** `packages/source-mirrors.conf` names Gentoo's mirror of the same file. Gentoo's `Manifest` gives the same SHA-512 as Arch's PKGBUILD. `build-repo.sh` tries it first, keeps the file only if that checksum matches, and otherwise leaves the download to makepkg, from fastjet.fr. When `aur.lock` moves fastjet to a new version, add a line for the new file.
+- **Kept downloads.** AUR packages' downloads now go to `build/sources`, and `nightly.yml` and `release.yml` keep that folder's archives from one run to the next in GitHub's cache. makepkg checks a kept file against the PKGBUILD's checksum or signature, like a new one. GitHub drops a cache after 7 days without use, and nightly uses it every night.
+
+The second source was added after the first test run of this fix, on 31 December, which stopped at the same `curl: (28)`.
 
 ## What was tested
 
 - The missing library, in Arch's Docker images, before and after.
 - `makepkg` in the 27 December image: it uses a kept download with no network, and rejects one whose checksum is wrong.
-- The unit tests, with three new ones for `build-repo.sh`. One other test, on version numbers, needs pacman's `vercmp` and didn't run there; CI runs it.
+- The unit tests, with six new ones for these changes. One other test, on version numbers, needs pacman's `vercmp` and didn't run there; CI runs it.
 
 **Not tested:** a real fastjet build, or anything after it. The machine that made this fix can't reach Arch's mirrors. The ISO and QEMU jobs haven't run since 23 December either, so they may show something new.

@@ -83,6 +83,17 @@ print('ok')"
     done
 }
 
+@test "every packages/source-mirrors.conf line names a package pinned in aur.lock" {
+    local pkg file sum url n=0
+    while read -r pkg file sum url; do
+        [[ -z "$pkg" || "$pkg" == \#* ]] && continue
+        grep -q "^$pkg " "$REPO/packages/aur.lock"
+        [[ "$sum" =~ ^[0-9a-f]{128}$ && "$url" == https://*/"$file" ]]
+        n=$((n + 1))
+    done <"$REPO/packages/source-mirrors.conf"
+    [ "$n" -gt 0 ]
+}
+
 @test "every script that is run directly is executable in git" {
     # scripts/build-iso.sh was committed as 644, so "sudo scripts/build-iso.sh"
     # (make iso, and CI's iso job) failed with "command not found".

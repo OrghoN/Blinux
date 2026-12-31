@@ -421,6 +421,55 @@ EOF
     grep -q 'source kept' "$STUB_LOG"
 }
 
+# fakeaur with a source that packages/source-mirrors.conf also lists. curl is
+# stubbed: it writes MIRROR_SERVES, or fails if that's empty. What the build
+# finds in SRCDEST is logged.
+fake_mirror() {
+    fake_aur
+    local aur="$BATS_TEST_TMPDIR/aur/fakeaur.git"
+    printf 'pkgbase = fakeaur\n\tsource = http://upstream.invalid/fakeaur-1.tar.gz\n\npkgname = fakeaur\n' >"$aur/.SRCINFO"
+    git -C "$aur" -c user.name=t -c user.email=t@t commit -qam source
+    echo "fakeaur 1-1 $(git -C "$aur" rev-parse HEAD)" >"$T/packages/aur.lock"
+    echo "fakeaur fakeaur-1.tar.gz $(printf good | sha512sum | cut -d' ' -f1) https://mirror.invalid/fakeaur-1.tar.gz" \
+        >"$T/packages/source-mirrors.conf"
+    cat >"$STUBS/curl" <<'EOF'
+#!/bin/sh
+echo "curl $*" >>"$STUB_LOG"
+[ -n "$MIRROR_SERVES" ] || exit 28
+while [ "$1" != -o ]; do shift; done
+printf %s "$MIRROR_SERVES" >"$2"
+EOF
+    cat >"$STUBS/makechrootpkg" <<'EOF'
+#!/bin/sh
+echo "sources: $(ls "$SRCDEST")" >>"$STUB_LOG"
+: >"$MAKEPKG_LIST"
+EOF
+    chmod +x "$STUBS/curl"
+}
+
+@test "a source with a mirror is fetched from there, once" {
+    fake_mirror
+    MIRROR_SERVES=good build_aur
+    [ "$status" -eq 0 ]
+    grep -qx "sources: fakeaur-1.tar.gz" "$STUB_LOG"
+    rm -rf "$REPO_DIR"
+    MIRROR_SERVES=good build_aur
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^curl' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "a mirror that fails, or serves another file, leaves the download to makepkg" {
+    fake_mirror
+    local serves
+    for serves in "" bad; do
+        rm -rf "$REPO_DIR"
+        MIRROR_SERVES="$serves" build_aur
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"makepkg will try upstream"* ]]
+    done
+    [ "$(grep -cx 'sources: ' "$STUB_LOG")" -eq 2 ]
+}
+
 @test "Blinux's own packages keep their sources in their own directory" {
     stub_build
     cat >"$STUBS/makechrootpkg" <<'EOF'

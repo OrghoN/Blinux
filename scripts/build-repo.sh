@@ -306,6 +306,28 @@ import_pgp_keys() {
     done < <(awk -F' = ' '$1 ~ /^[[:space:]]*validpgpkeys$/ {print $2}' "$dir/.SRCINFO")
 }
 
+fetch_from_mirror() {
+    # Download a package's sources from packages/source-mirrors.conf into
+    # SOURCE_DIR, unless they're there already. Only a file whose checksum
+    # matches is kept. Never fatal: makepkg fetches what's missing upstream.
+    local dir="$1" base pkg file sum url part
+    base="$(basename "$dir")"
+    [[ -f "$ROOT/packages/source-mirrors.conf" && -f "$dir/.SRCINFO" ]] || return 0
+    while read -r pkg file sum url; do
+        [[ "$pkg" == "$base" && ! -f "$SOURCE_DIR/$file" ]] || continue
+        grep -q "^[[:space:]]*source = .*/$file\$" "$dir/.SRCINFO" || continue
+        part="$SOURCE_DIR/$file.mirror"
+        log "Fetching $file from $url"
+        if as_user curl -fsSL --connect-timeout 20 --max-time 300 --retry 2 -o "$part" "$url" &&
+            sha512sum --status -c <<<"$sum  $part"; then
+            as_user mv "$part" "$SOURCE_DIR/$file"
+        else
+            log "No good copy of $file there: makepkg will try upstream"
+            rm -f "$part"
+        fi
+    done <"$ROOT/packages/source-mirrors.conf"
+}
+
 build_dir() {
     # AUR packages skip their own test suites (--nocheck): their checkdepends
     # form cycles. Blinux's packages always run check().
@@ -329,6 +351,7 @@ build_dir() {
     fi
     log "Building $(basename "$dir")"
     import_pgp_keys "$dir"
+    [[ "$dir" == "$BUILD_DIR/aur/"* ]] && fetch_from_mirror "$dir"
     case "$MODE" in
         chroot)
             (cd "$dir" && env "${env[@]}" makechrootpkg -c -U "$user" -r "$CHROOT_DIR" -- --noconfirm "${extra[@]}")
