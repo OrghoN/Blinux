@@ -355,6 +355,8 @@ logged 07-alerts.log cf alerting policies list
 
 ## 8. Try an upload
 
+**Optional since 1 January 2027.** `release.yml` now does this itself, right after your first approval: `scripts/publish-iso.sh --check` uploads a file of a few bytes, reads it back from the public address, and deletes it. A wrong key stops the release there, before it builds anything. Fix the key as in step 7b, then run `gh run rerun "$RUN" --failed`: no new tag needed.
+
 **Goal:** catch a wrong key or a private bucket now, not at the end of a release run of about two hours.
 
 It needs the AWS command-line tool, which speaks R2's protocol (sudo). Then `read -rs` asks for each value without showing or saving it: paste the Access Key ID, press Enter, then the Secret Access Key, then Enter. As in 7b, they should be 32 and 64 characters. The third line reads the bucket's address from GitHub, where Claude stored it.
@@ -493,6 +495,8 @@ cd ~/Documents/blinux
 ```
 
 **Pass if:** both `gpg` lines say `Good signature`, `verify-iso.txt` says `using EDDSA key C5B752656457DCABB5645E14FF32AE999CDAA004` (your main key), and `sha256sum` says `OK`. If it names `451C…`, the testing subkey, don't publish: tell Claude.
+
+The draft's text comes from [release-notes/v0.1.0.md](release-notes/v0.1.0.md). A version without such a file lists its commits instead.
 
 **10e. Release checklist, and known issues.** Work through [the release checklist](../tests/manual/release-checklist.md) with the screen off, on the ISO from 10d. You said not everything is perfect: that's normal for a 0.1.0. Release when nothing in the list would stop a blind user installing and using Blinux, and write what's left into the release notes, so users hear about it before they find it. To add a "Known issues" section to the draft:
 

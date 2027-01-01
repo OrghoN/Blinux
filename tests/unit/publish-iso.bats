@@ -106,3 +106,53 @@ EOS
     [ "$status" -ne 0 ]
     [[ "$output" == *"sign the ISO first"* ]]
 }
+
+# --check with a bucket that is a directory: aws copies into it, curl reads
+# from it. CP_EXIT or PUBLIC_OFF=1 break one side.
+stub_bucket() {
+    export BUCKET="$BATS_TEST_TMPDIR/bucket"
+    mkdir -p "$BUCKET/check"
+    cat >"$STUBS/aws" <<'EOS'
+#!/bin/sh
+echo "aws $*" >>"$STUB_LOG"
+case "$*" in
+*" cp "*)
+    [ -n "$CP_EXIT" ] && exit "$CP_EXIT"
+    while [ $# -gt 2 ]; do shift; done
+    cp "$1" "$BUCKET/${2#s3://b/}" ;;
+*" rm "*)
+    while [ $# -gt 1 ]; do shift; done
+    rm "$BUCKET/${1#s3://b/}" ;;
+esac
+EOS
+    cat >"$STUBS/curl" <<'EOS'
+#!/bin/sh
+[ "$PUBLIC_OFF" = 1 ] && exit 22
+while [ $# -gt 1 ]; do shift; done
+cat "$BUCKET/${1#https://pub.r2.dev/}"
+EOS
+}
+
+@test "--check uploads, reads back and deletes a small file, and needs no ISO" {
+    stub_bucket
+    run "$REPO/scripts/publish-iso.sh" --check
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"R2 is ready"* ]]
+    [ -z "$(ls "$BUCKET/check")" ]
+    ! grep -q releases/ "$STUB_LOG"
+}
+
+@test "--check fails on a refused key, and names the secrets" {
+    stub_bucket
+    CP_EXIT=1 run "$REPO/scripts/publish-iso.sh" --check
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"R2_SECRET_ACCESS_KEY"* ]]
+}
+
+@test "--check fails when the public address doesn't serve the file, and still deletes it" {
+    stub_bucket
+    PUBLIC_OFF=1 run "$REPO/scripts/publish-iso.sh" --check
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"public access"* ]]
+    [ -z "$(ls "$BUCKET/check")" ]
+}

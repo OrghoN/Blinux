@@ -2,6 +2,12 @@
 # Upload a release ISO to Cloudflare R2, where users download it.
 #
 # Usage: scripts/publish-iso.sh TAG [OUT_DIR]
+#        scripts/publish-iso.sh --check
+#
+# --check tests the settings without an ISO: it uploads a file of a few bytes
+# to check/ in the bucket, reads it back from the public address, and deletes
+# it. release.yml runs it first, so a wrong key stops a release in its first
+# minutes, not at its last step two hours later.
 #
 # The ISO is over GitHub's 2 GiB limit for one release file, so it lives in
 # an R2 bucket: 10 GB of storage free, and downloads are free. The GitHub
@@ -27,7 +33,7 @@
 # Prints the ISO's public URL as its last line.
 set -euo pipefail
 
-tag="${1:?usage: scripts/publish-iso.sh TAG [OUT_DIR]}"
+tag="${1:?usage: scripts/publish-iso.sh TAG [OUT_DIR] | --check}"
 out="${2:-out}"
 keep="${KEEP:-2}"
 max="${R2_MAX_BYTES:-9000000000}"
@@ -42,6 +48,37 @@ for v in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_PUBLIC
     }
 done
 
+export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+export AWS_DEFAULT_REGION=auto
+# AWS CLI 2.23 and later add checksum headers to every upload by default.
+# Cloudflare's R2 docs ask S3 tools to send them only when an operation
+# requires them, so the upload doesn't depend on which ones R2 accepts.
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+s3() { aws s3 --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" "$@"; }
+
+if [[ "$tag" == --check ]]; then
+    key="check/$(date +%s)-$$.txt"
+    tmp="$(mktemp)"
+    echo "blinux $key" >"$tmp"
+    s3 cp --no-progress "$tmp" "s3://$R2_BUCKET/$key" || {
+        echo "error: couldn't upload to the bucket: check R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in the release environment, and that their token has Object Read & Write on $R2_BUCKET" >&2
+        rm -f "$tmp"
+        exit 1
+    }
+    status=0
+    curl -fsS --retry 3 "$R2_PUBLIC_URL/$key" | cmp -s - "$tmp" || {
+        echo "error: $R2_PUBLIC_URL doesn't serve the uploaded file: is the bucket's public access on?" >&2
+        status=1
+    }
+    s3 rm "s3://$R2_BUCKET/$key" || {
+        echo "error: couldn't delete $key from the bucket, which old releases need" >&2
+        status=1
+    }
+    rm -f "$tmp"
+    ((status)) || echo "R2 is ready: upload, public download and delete all work"
+    exit "$status"
+fi
+
 shopt -s nullglob
 isos=("$out"/blinux-*.iso)
 ((${#isos[@]} == 1)) || {
@@ -54,14 +91,6 @@ name="$(basename "$iso")"
     echo "error: $iso.sig is missing: sign the ISO first" >&2
     exit 1
 }
-
-export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
-export AWS_DEFAULT_REGION=auto
-# AWS CLI 2.23 and later add checksum headers to every upload by default.
-# Cloudflare's R2 docs ask S3 tools to send them only when an operation
-# requires them, so the upload doesn't depend on which ones R2 accepts.
-export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
-s3() { aws s3 --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" "$@"; }
 
 prefix="releases/$tag"
 

@@ -35,6 +35,14 @@ jobs:
       - name: The signing key must be published in the repository
         run: |
           test -f keys/blinux.asc || { echo "keys/blinux.asc is missing: see keys/README.md"; exit 1; }
+      - name: The R2 keys must work before hours of building and testing
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+        run: scripts/publish-iso.sh --check
       - run: scripts/ci/free-disk.sh
       - name: Start from the current stable [blinux]
         run: scripts/repo-release.sh fetch repo
@@ -199,7 +207,8 @@ jobs:
         env:
           ISO_URL: ${{ steps.iso.outputs.url }}
         run: |
-          prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          # Versions only: repo and repo-testing are tags too.
+          prev=$(git describe --tags --match 'v*' --abbrev=0 "$TAG^" 2>/dev/null || true)
           {
             echo "## Blinux $TAG"
             echo
@@ -211,14 +220,18 @@ jobs:
             echo "and verify the ISO before writing it to a USB stick:"
             echo
             echo '```sh'
+            echo "curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/keys/blinux.asc | gpg --import"
             echo "gpg --verify $iso.sig"
             echo "gpg --verify sha256sums.sig && sha256sum -c sha256sums"
             echo '```'
             echo
-            echo "### Changes"
-            git log --no-merges --format='- %s' ${prev:+$prev..}"$TAG"
-            echo
-            echo "This is a draft. Publish it once the attached release checklist is complete."
+            # Written notes if this version has some, else its commits.
+            if [[ -f "docs/release-notes/$TAG.md" ]]; then
+              cat "docs/release-notes/$TAG.md"
+            else
+              echo "### Changes"
+              git log --no-merges --format='- %s' ${prev:+$prev..}"$TAG"
+            fi
           } > notes.md
           cp tests/manual/release-checklist.md "out/release-checklist-$TAG.md"
           gh release create "$TAG" --draft --title "Blinux $TAG" --notes-file notes.md \
