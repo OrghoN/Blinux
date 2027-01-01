@@ -111,8 +111,10 @@ jobs:
           SIGNING_KEY: ${{ secrets.BLINUX_GPG_KEY }}
           SIGNING_PASSPHRASE: ${{ secrets.BLINUX_GPG_PASSPHRASE }}
         run: scripts/ci/import-key.sh
+      # The build container runs as root, so root owns out/.
       - name: Sign the ISO
         run: |
+          sudo chown -R "$(id -u):$(id -g)" out
           cd out
           # "!": this exact key, the primary, not its newest signing subkey.
           for iso in blinux-*.iso; do gpg --batch --yes --detach-sign -u "$GPGKEY!" "$iso"; done
