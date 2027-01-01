@@ -26,7 +26,8 @@ Every package builds and passes its smoke test, and the ISO builds, locally and 
 | QEMU tests, live and install (`make test-iso`) | **Pass** | `logs/34-overlay-all-offline-cases.log` (`minimal`, `encrypted`, `bios`, `console-speech` and `offline`, on UEFI and BIOS: 30 passed), and `logs/50-overlay-localrepo-stacks.log` (`all-stacks` and `nvidia-cuda`, from your local repository: 2 passed). |
 | Accessibility tests (`make test-a11y`) | **Pass**, 4 of 4 | `logs/41-overlay-a11y.log`. |
 | Console speech | Works on a TTY logged in or not, and on the desktop afterwards, in QEMU | A copy of the `console-speech` install, in every state ([log](vm-tests-log.md#12-console-speech-with-nobody-logged-in)), and the `console-speech` case itself, once its test went back to the right VT (`logs/62-test-console-speech.log`, [why](hardware-iso-failure.md#4-console-speech-the-test-went-back-to-the-wrong-vt)). |
-| Real hardware, DECtalk for AsTeR | Not started | Steps 4 and 5. |
+| Real hardware | Works | The maintainer tried v0.1.0 on a real computer by 1 January 2027: everything tried worked, speech included. |
+| DECtalk for AsTeR | Not started | Step 5. |
 | Signing key, signed repository | Key made and published; installed systems require signatures and get `blinux-keyring` | `keys/blinux.asc`, `deae647`, `1b18b30`. `scripts/sign-repo.sh` signs, locally (step 1) and in CI. The `[blinux]` QEMU cases need `BLINUX_TEST_REPO` until the first release creates the `repo` release. |
 | Release | Ready to start | Steps 6 to 10 of [your steps to the first release](next-steps.md#your-steps-to-the-first-release). The ISO is hosted on Cloudflare R2 (steps 6 to 8 set it up); `scripts/publish-iso.sh` has 5 unit tests, but no real upload has run yet. |
 

@@ -17,7 +17,8 @@ This README is written to be read with a screen reader: every step is plain text
 Blinux's first release, [v0.1.0](https://github.com/OrghoN/Blinux/releases/tag/v0.1.0), came out on 1 January 2027, with an ISO to download. It's an early version: install it on a computer whose files you've backed up. As of that release:
 
 - **Works and is tested automatically:** every package builds and passes its smoke test, and the ISO builds, locally and in CI. In QEMU, the live system speaks, and every install case passes on both UEFI and BIOS: minimal, encrypted, offline, console speech, all optional stacks, and NVIDIA with CUDA. Orca, AT-SPI and Emacspeak pass their tests in the installed desktop.
-- **Not yet done:** testing by ear on real hardware, and building DECtalk for AsTeR. The [release notes](https://github.com/OrghoN/Blinux/releases/tag/v0.1.0) list the known issues.
+- **Tested on a real computer:** v0.1.0 has been tried on one, and everything tried there worked, speech included.
+- **Not yet done:** building DECtalk for AsTeR. The [release notes](https://github.com/OrghoN/Blinux/releases/tag/v0.1.0) list the known issues.
 - **The stable `[blinux]` repository is online.** The installer downloads the optional stacks from it, and installed systems get their Blinux updates there (see [Releases and package repositories](#releases-and-package-repositories)).
 
 The detailed state is in [docs/repo-state.md](docs/repo-state.md), and the remaining steps in [docs/next-steps.md](docs/next-steps.md).
@@ -298,15 +299,20 @@ When a QEMU test fails, its serial log, recorded audio and screenshots are in `t
 
 - **Releases:** pushing a version tag builds and signs everything, tests the exact ISO, uploads it to Cloudflare R2 (`scripts/publish-iso.sh`), and creates a draft GitHub release with the checksums, signatures and the ISO's link. The draft is published once the manual checklist passes.
 - **Stable repository:** `[blinux]` is served from GitHub Releases. Installed systems already have it in `/etc/pacman.d/blinux.conf`.
-- **Testing repository:** every change to `main` is published to `[blinux-testing]`. To try it, add this to `/etc/pacman.conf`:
+- **Testing repository:** every change to `main` that touches the packages is published to the `repo-testing` release. It holds the same packages as `[blinux]`, built from the newest code, so it takes the place of the stable repository instead of being added next to it.
+
+To try the testing packages on an installed system, point `[blinux]` at them and update. The double `y` matters: it makes pacman download the package list again, even when the one you have is newer.
 
 ```sh
-sudo tee -a /etc/pacman.conf <<'EOF'
+sudo sed -i 's|/download/repo$|/download/repo-testing|' /etc/pacman.d/blinux.conf
+sudo pacman -Syyu
+```
 
-[blinux-testing]
-Server = https://github.com/OrghoN/Blinux/releases/download/repo-testing
-EOF
-sudo pacman -Syu
+To go back to the stable packages, point it at the stable repository again. The double `u` also replaces any package that is newer than the stable one:
+
+```sh
+sudo sed -i 's|/download/repo-testing$|/download/repo|' /etc/pacman.d/blinux.conf
+sudo pacman -Syyuu
 ```
 
 ## Troubleshooting audio
